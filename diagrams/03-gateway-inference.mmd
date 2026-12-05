@@ -1,0 +1,3 @@
+flowchart LR
+  CLIENT["API client"] --> SVC["NodePort Service :30080"] --> POD["FastAPI gateway pod :8080"]
+  POD -->|"HTTP :8000 via bridge"| HOST["Docker bridge gateway 172.18.0.1*"] --> VLLM["vLLM host process"] --> MODEL["Qwen2.5 1.5B AWQ"] --> GPU["RTX 3050 GPU"]

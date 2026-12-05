@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fffef9">
+<meta name="description" content="A deep engineering case study: building a local GPU-backed SLM inference platform with vLLM, Docker, kind Kubernetes, FastAPI, Prometheus and LAN access.">
+<title>Inference Lab — Local SLM Inference Platform</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Kalam:wght@300;400;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'base',securityLevel:'strict',flowchart:{curve:'basis',htmlLabels:true},themeVariables:{background:'#fffef9',primaryColor:'#fffef9',primaryTextColor:'#242424',primaryBorderColor:'#555',lineColor:'#555',secondaryColor:'#f5f2e9',tertiaryColor:'#fffef9',fontFamily:'Kalam, cursive'}});
+  await mermaid.run();
+  document.querySelectorAll('.diagram .mermaid').forEach(host=>{
+    const svg=host.querySelector('svg'); if(!svg)return;
+    const viewport=document.createElement('div'); viewport.className='diagram-viewport';
+    viewport.setAttribute('aria-label','Interactive diagram. Scroll to zoom; drag to pan.');
+    host.parentNode.insertBefore(viewport,host); viewport.appendChild(svg);
+    const controls=document.createElement('div'); controls.className='diagram-controls';
+    controls.innerHTML='<button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Reset zoom">Reset</button>';
+    viewport.parentNode.insertBefore(controls,viewport.nextSibling);
+    const content=svg.querySelector('g')||svg;
+    let bounds;
+    try{bounds=content.getBBox();}catch(e){bounds=null;}
+    if(bounds&&bounds.width&&bounds.height){
+      const pad=28;
+      svg.setAttribute('viewBox',`${bounds.x-pad} ${bounds.y-pad} ${bounds.width+pad*2} ${bounds.height+pad*2}`);
+      svg.setAttribute('width',bounds.width+pad*2);
+      svg.setAttribute('height',bounds.height+pad*2);
+    }
+    const vb=svg.viewBox.baseVal;
+    const diagramW=vb.width||900,diagramH=vb.height||500;
+    svg.style.width=diagramW+'px'; svg.style.height=diagramH+'px';
+    svg.style.maxWidth='none'; svg.style.maxHeight='none';
+    let scale=1,x=0,y=0,drag=false,startX=0,startY=0,baseX=0,baseY=0;
+    const apply=()=>{svg.style.transform=`translate(${x}px,${y}px) scale(${scale})`;};
+    const fit=()=>{
+      const box=viewport.getBoundingClientRect();
+      scale=Math.min((box.width-44)/diagramW,(box.height-44)/diagramH,2.2);
+      x=(box.width-diagramW*scale)/2; y=(box.height-diagramH*scale)/2; apply();
+    };
+    const zoom=(factor,cx=viewport.clientWidth/2,cy=viewport.clientHeight/2)=>{
+      const old=scale; scale=Math.min(4,Math.max(.35,scale*factor)); const ratio=scale/old;
+      x=cx-(cx-x)*ratio; y=cy-(cy-y)*ratio; apply();
+    };
+    controls.children[0].addEventListener('click',()=>zoom(1/1.2));
+    controls.children[1].addEventListener('click',()=>zoom(1.2));
+    controls.children[2].addEventListener('click',fit);
+    viewport.addEventListener('wheel',e=>{e.preventDefault();const r=viewport.getBoundingClientRect();zoom(e.deltaY<0?1.12:1/1.12,e.clientX-r.left,e.clientY-r.top);},{passive:false});
+    viewport.addEventListener('pointerdown',e=>{drag=true;startX=e.clientX;startY=e.clientY;baseX=x;baseY=y;viewport.classList.add('dragging');viewport.setPointerCapture(e.pointerId);});
+    viewport.addEventListener('pointermove',e=>{if(drag){x=baseX+e.clientX-startX;y=baseY+e.clientY-startY;apply();}});
+    const stop=()=>{drag=false;viewport.classList.remove('dragging');};
+    viewport.addEventListener('pointerup',stop); viewport.addEventListener('pointercancel',stop);
+    requestAnimationFrame(()=>requestAnimationFrame(fit));
+    if('ResizeObserver' in window)new ResizeObserver(fit).observe(viewport);
+  });
+</script>
+<style>
+:root{--bg:#090d16;--panel:#0e1522;--panel2:#111c2c;--line:#1d2b3d;--text:#e8eef7;--muted:#91a0b5;--mint:#55d6be;--blue:#78a9ff;--amber:#f4bf75;--red:#f08080;--mono:'DM Mono',monospace;--sans:'Manrope',sans-serif;--max:1160px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:92px}body{margin:0;background:radial-gradient(ellipse at 75% -15%,#14263a 0,transparent 42%),var(--bg);color:var(--text);font-family:var(--sans);line-height:1.65}a{color:var(--mint);text-decoration:none}a:hover{color:#9cf0df}button{font:inherit}.wrap{width:min(var(--max),calc(100% - 44px));margin:auto}.mono{font-family:var(--mono)}.eyebrow{font:11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mint)}.muted{color:var(--muted)}.small{font-size:13px}.topbar{position:sticky;top:0;z-index:20;background:#090d16eF;border-bottom:1px solid #1d2b3d;backdrop-filter:blur(18px)}.nav{height:66px;display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:10px;color:var(--text);font-weight:800;letter-spacing:-.04em}.brandmark{width:27px;height:27px;border:1px solid #3d7c78;border-radius:8px;display:grid;place-items:center;color:var(--mint);font:13px var(--mono);background:#102a2b}.navlinks{display:flex;gap:20px;align-items:center}.navlinks a{font-size:12px;color:var(--muted)}.navlinks a:hover{color:var(--text)}.nav-cta{border:1px solid #315a5a;border-radius:7px;padding:8px 12px;color:var(--mint)!important;font:11px var(--mono)}.hero{padding:92px 0 66px;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;width:440px;height:440px;border:1px solid #24494a;border-radius:50%;right:-130px;top:20px;box-shadow:0 0 0 45px #12242a22,0 0 0 90px #12242a14;pointer-events:none}.hero-grid{display:grid;grid-template-columns:1.35fr .65fr;gap:48px;align-items:end;position:relative;z-index:1}.hero h1{font-size:clamp(42px,7vw,78px);line-height:1.02;letter-spacing:-.075em;margin:18px 0 22px;max-width:820px}.hero h1 span{color:var(--mint)}.hero p.lead{font-size:17px;color:#b4c1d2;max-width:720px;line-height:1.8}.hero-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}.btn{display:inline-flex;align-items:center;gap:9px;padding:12px 16px;border-radius:7px;border:1px solid #31565b;font:12px var(--mono);color:var(--mint);background:#102326}.btn.secondary{color:var(--text);border-color:var(--line);background:#111827}.hero-side{border:1px solid var(--line);background:linear-gradient(150deg,#142235,#0d1521);border-radius:12px;padding:22px;box-shadow:0 20px 80px #0004}.side-head{display:flex;justify-content:space-between;align-items:center;font:11px var(--mono);color:var(--muted);padding-bottom:14px;border-bottom:1px solid var(--line)}.live-dot{width:7px;height:7px;background:var(--mint);border-radius:50%;display:inline-block;box-shadow:0 0 12px var(--mint);margin-right:7px}.spec{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid #1c2938;font-size:12px}.spec:last-child{border:0}.spec b{font:12px var(--mono);color:#dce8f6}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:52px;position:relative;z-index:1}.stat{padding:19px;border:1px solid var(--line);background:#0d1521c9;border-radius:9px}.stat strong{display:block;font-size:27px;letter-spacing:-.05em;color:var(--mint)}.stat span{font:10px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}.notice{border:1px solid #5b482b;background:#211b12;color:#d9bd8c;padding:13px 16px;border-radius:8px;font-size:12px;margin-top:20px}.section{padding:78px 0;border-top:1px solid #172334}.section-head{display:flex;justify-content:space-between;align-items:end;gap:25px;margin-bottom:32px}.section-head h2{font-size:clamp(27px,4vw,42px);letter-spacing:-.06em;line-height:1.1;margin:8px 0}.section-head p{max-width:540px;color:var(--muted);font-size:13px;margin:0}.tag{font:10px var(--mono);color:var(--mint);border:1px solid #28504f;border-radius:5px;padding:4px 7px;white-space:nowrap}.overview-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.card{background:linear-gradient(145deg,#101a29,#0d1420);border:1px solid var(--line);border-radius:10px;padding:22px}.card h3{font-size:16px;margin:0 0 10px;letter-spacing:-.03em}.card p,.card li{font-size:13px;color:#aab8ca}.card ul{padding-left:18px;margin:10px 0 0}.stack{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}.stack span{font:10px var(--mono);padding:6px 8px;background:#142235;border:1px solid #263b52;border-radius:5px;color:#c5d5e8}.timeline{display:grid;gap:14px}.stage{border:1px solid var(--line);background:linear-gradient(120deg,#101a29,#0d1420);border-radius:10px;overflow:hidden}.stage summary{list-style:none;cursor:pointer;padding:21px 22px;display:grid;grid-template-columns:55px 1fr auto;gap:15px;align-items:center}.stage summary::-webkit-details-marker{display:none}.stage summary:hover{background:#142033}.stage-no{font:17px var(--mono);color:var(--mint)}.stage-title{font-size:16px;font-weight:800;letter-spacing:-.03em}.stage-sub{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:3px}.stage-content{padding:0 22px 24px 92px;border-top:1px solid var(--line)}.stage-content h4{font-size:12px;color:var(--mint);font:11px var(--mono);text-transform:uppercase;letter-spacing:.1em;margin:22px 0 8px}.stage-content p,.stage-content li{font-size:13px;color:#b0bfd0}.stage-content ul{padding-left:18px}.evidence{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.evidence span{font:10px var(--mono);border:1px solid #2b3c4d;padding:6px 8px;border-radius:5px;color:#b9c9d9}.code{position:relative;background:#080e18;border:1px solid #223246;border-radius:8px;margin:12px 0;overflow:hidden}.code pre{margin:0;padding:16px;overflow:auto;color:#c5d7e8;font:11px/1.7 var(--mono);white-space:pre}.copy{position:absolute;right:9px;top:8px;border:1px solid #31465c;background:#142235;color:var(--mint);border-radius:5px;padding:5px 8px;font:10px var(--mono);cursor:pointer}.diagram-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.diagram{background:#0d1522;border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}.diagram.wide{grid-column:1/-1}.diagram h3{font-size:14px;margin:0 0 5px}.diagram p{font-size:11px;color:var(--muted);margin:0 0 12px}.mermaid{overflow:auto;background:#0d1522;border-radius:6px;padding:8px;min-height:150px}.mermaid svg{max-width:100%;height:auto}.diagram-actions{display:flex;justify-content:flex-end;margin-top:8px}.text-btn{background:transparent;border:0;color:var(--mint);font:10px var(--mono);cursor:pointer}.metrics-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.metric{border:1px solid var(--line);background:#0f1927;border-radius:9px;padding:18px}.metric .value{font:25px var(--mono);color:var(--mint)}.metric h3{font-size:13px;margin:7px 0 4px}.metric p{font-size:11px;color:var(--muted);margin:0}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{border-collapse:collapse;width:100%;min-width:650px;background:#0e1623}th,td{text-align:left;padding:13px 15px;border-bottom:1px solid var(--line);font-size:12px}th{font:10px var(--mono);text-transform:uppercase;color:var(--mint);background:#121e2d}td{color:#b5c2d2}tr:last-child td{border:0}.status{font:10px var(--mono);color:var(--mint)}.gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.shot{border:1px dashed #38506a;background:#0d1521;border-radius:9px;overflow:hidden;min-height:165px;display:flex;flex-direction:column}.shot img{width:100%;height:auto;max-height:440px;object-fit:contain;display:block;background:#f4f1e8}.shot:has(img[src$='08-phone-health-check.webp']) img{max-height:560px;object-fit:contain}.shot-placeholder{height:165px;display:grid;place-items:center;text-align:center;padding:15px;color:#60738a;font:11px var(--mono);background:repeating-linear-gradient(135deg,#101b2a,#101b2a 10px,#0d1724 10px,#0d1724 20px)}.shot figcaption{padding:11px 12px;font-size:11px;color:#aebdce}.shot figcaption b{display:block;color:var(--text);font-size:12px;margin-bottom:3px}.callout{border-left:2px solid var(--mint);background:#102127;padding:16px 18px;border-radius:0 8px 8px 0;color:#bfd8d4;font-size:13px;margin:18px 0}.limits{display:grid;grid-template-columns:1fr 1fr;gap:14px}.limit{border:1px solid var(--line);border-radius:9px;padding:18px;background:#0e1623}.limit h3{font-size:13px;margin:0 0 8px}.limit p{font-size:12px;color:var(--muted);margin:0}.footer{padding:40px 0 55px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.footer-grid{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}.toc-float{position:fixed;right:18px;bottom:18px;z-index:10}.toc-float button{border:1px solid #34545b;background:#102326;color:var(--mint);border-radius:50px;padding:11px 15px;font:11px var(--mono);cursor:pointer;box-shadow:0 10px 30px #0006}.backtop{color:var(--muted);font:11px var(--mono)}
+@media(max-width:800px){.navlinks a:not(.nav-cta){display:none}.hero-grid{grid-template-columns:1fr}.hero-side{max-width:500px}.stats{grid-template-columns:repeat(2,1fr)}.diagram-grid,.overview-grid,.limits{grid-template-columns:1fr}.diagram.wide{grid-column:auto}.metrics-grid{grid-template-columns:repeat(2,1fr)}.gallery{grid-template-columns:repeat(2,1fr)}.stage-content{padding-left:22px}.section-head{display:block}.section-head p{margin-top:12px}}
+@media(max-width:480px){.wrap{width:min(100% - 28px,var(--max))}.hero{padding:65px 0 48px}.hero h1{font-size:43px}.hero p.lead{font-size:14px}.stats{gap:8px}.stat{padding:13px}.stat strong{font-size:22px}.metrics-grid,.gallery{grid-template-columns:1fr}.stage summary{grid-template-columns:37px 1fr auto;padding:16px 13px}.stage-content{padding:0 14px 20px}.section{padding:58px 0}.card{padding:17px}}
+
+/* Excalidraw-inspired whiteboard treatment */
+:root{--bg:#fffef9;--panel:#fffef9;--panel2:#f8f6ee;--line:#b8b5aa;--text:#242424;--muted:#66645e;--mint:#167c68;--blue:#326b9a;--amber:#a56b13;--red:#b94a48;--mono:'DM Mono',monospace;--sans:'Kalam','Architects Daughter',cursive;--max:1160px}
+html{scroll-padding-top:84px}
+body{background-color:var(--bg);background-image:radial-gradient(#d8d4c8 .7px,transparent .7px);background-size:18px 18px;color:var(--text);font-family:var(--sans);font-size:17px}
+a{color:#167c68;text-decoration:underline;text-decoration-style:wavy;text-underline-offset:3px}a:hover{color:#0b594a}
+.topbar{background:#fffef9ed;border-bottom:2px solid #333;backdrop-filter:blur(8px)}
+.brand{font-family:'Architects Daughter',cursive;font-size:18px;letter-spacing:0}.brandmark{border:2px solid #333;border-radius:7px;color:#222;background:#f8e9a9;font-family:'Architects Daughter',cursive}
+.navlinks a{font-family:'Architects Daughter',cursive;font-size:16px;color:#333}.hero{padding-top:70px}.hero:after{display:none}
+.hero h1,.section-head h2{font-family:'Architects Daughter','Kalam',cursive;letter-spacing:-.035em;font-weight:700}.hero h1 span{color:#167c68}.hero p.lead,.section-head p{color:#55534d}
+.hero-side,.stat,.card,.stage,.diagram,.metric,.limit,.table-wrap,.shot{background:#fffef9;border:2px solid #333;border-radius:9px;box-shadow:3px 4px 0 #333}.hero-side{background:#fffef9}
+.side-head,.spec{border-color:#d5d1c5;color:#555}.spec b{color:#222}.live-dot{background:#36a27e;box-shadow:none}
+.stat strong,.metric .value{color:#167c68}.stat span,.eyebrow,.stage-content h4,th{color:#167c68}
+.notice{border:2px solid #9b762c;background:#fff6d9;color:#59451d;border-radius:6px}.section{border-top:2px dashed #aaa79d}
+.section-head h2{font-size:clamp(30px,4vw,46px)}.tag{color:#333;border:1.5px solid #555;border-radius:5px;background:#f7f0d8;font-family:'Architects Daughter',cursive;font-size:13px}
+.card h3,.diagram h3,.metric h3,.limit h3,.stage-title{font-family:'Architects Daughter','Kalam',cursive;font-size:20px;letter-spacing:0}.card p,.card li,.stage-content p,.stage-content li,.limit p{color:#4f4d47;font-size:16px}
+.stack span,.evidence span{background:#f7f4e9;border:1.5px solid #777;color:#333;border-radius:5px;font:13px 'Kalam',cursive}
+.stage{background:#fffef9}.stage summary:hover{background:#f8f4e8}.stage-no{font:20px 'Architects Daughter',cursive;color:#167c68}.stage-sub{color:#666;font-size:15px}.stage-content{border-top:1.5px dashed #aaa}
+.code{background:#f5f3eb;border:1.5px solid #555;border-radius:6px}.code pre{color:#252525}.copy{background:#fffef9;color:#167c68;border:1.5px solid #555}
+.diagram,.mermaid,.metrics-grid .metric,.limit{background:#fffef9}.diagram p{color:#666;font-size:14px}.table-wrap{border-radius:7px}table{background:#fffef9}th{background:#f2efdf;font-family:'Architects Daughter',cursive;font-size:15px}td{color:#333}.status{color:#167c68}
+.shot{border-style:dashed;box-shadow:2px 3px 0 #aaa}.shot-placeholder{background:#fffef9;color:#777;font:14px 'Kalam',cursive;height:165px}.shot figcaption{color:#555;font-size:14px}.shot figcaption b{color:#222;font-family:'Architects Daughter',cursive;font-size:17px}
+.callout{border-left:3px solid #167c68;background:#edf7f1;color:#294d40;border-radius:0 7px 7px 0}.footer{border-top:2px dashed #aaa;color:#555}.footer b{font-family:'Architects Daughter',cursive}
+.toc-float button{border:2px solid #333;background:#fff6d9;color:#222;font:15px 'Architects Daughter',cursive;box-shadow:2px 3px 0 #333}.backtop{color:#555}button{font-family:'Kalam',cursive}
+@media(max-width:800px){.navlinks a:not(.nav-cta){display:none}.hero h1{font-size:48px}}
+
+
+.diagram-viewport{height:340px;max-height:55vh;min-height:220px;overflow:hidden;position:relative;background:#fffef9;border:1.5px dashed #aaa79d;border-radius:7px;cursor:grab;touch-action:none}
+.diagram-viewport.dragging{cursor:grabbing}
+.diagram-viewport svg{position:absolute;left:0;top:0;max-width:none!important;max-height:none!important;transform-origin:0 0;user-select:none;pointer-events:none}
+.diagram-controls{display:flex;justify-content:flex-end;gap:6px;margin-top:9px}
+.diagram-controls button{border:1.5px solid #555;background:#fffef9;color:#222;border-radius:6px;padding:5px 10px;min-width:34px;font:14px 'Architects Daughter',cursive;cursor:pointer;box-shadow:1px 2px 0 #bbb}
+.diagram-controls button:hover{background:#f7f0d8}
+
+
+/* Readable whiteboard controls */
+.btn,.btn.secondary,.nav-cta,.diagram-controls button,.toc-float button{
+  background:#fffdf4!important;color:#25231f!important;border:1.5px solid #4b4943!important;
+  box-shadow:2px 3px 0 rgba(40,38,32,.18);text-shadow:none!important
+}
+.btn:hover,.btn.secondary:hover,.nav-cta:hover,.diagram-controls button:hover,.toc-float button:hover{
+  background:#f4edcf!important;color:#171612!important
+}
+.diagram-viewport{background:#fffef9}
+
+
+.toc-float{position:fixed;right:22px;bottom:22px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.toc-float button{border-radius:28px;padding:12px 18px;font-family:'Architects Daughter',cursive;font-size:15px;cursor:pointer}
+.project-nav-menu{display:grid;gap:4px;min-width:190px;padding:10px;background:#fffef9;border:1.5px solid #555;border-radius:10px;box-shadow:3px 4px 0 rgba(30,28,22,.18)}
+.project-nav-menu[hidden]{display:none}
+.project-nav-menu a{padding:8px 10px;color:#25231f!important;font-family:'Kalam',cursive;border-radius:6px}
+.project-nav-menu a:hover{background:#f4edcf}
+.footer-contact{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.footer-contact a{color:var(--mint)}
+
+</style>
+</head>
+<body>
+<header class="topbar"><div class="wrap nav"><a class="brand" href="#top"><span class="brandmark">IL</span> INFERENCE LAB <span class="muted" style="font:10px var(--mono)">/ CASE STUDY</span></a><nav class="navlinks"><a href="#journey">Journey</a><a href="#architecture">Architecture</a><a href="#validation">Validation</a><a href="#operations">Operations</a></nav></div></header>
+<main id="top">
+<section class="hero"><div class="wrap"><div class="hero-grid"><div><div class="eyebrow">INDEPENDENT INFERENCE ENGINEERING PROJECT · 2026</div><h1>Building a local<br><span>SLM inference</span><br>platform.</h1><p class="lead">A production-inspired inference stack engineered on a constrained laptop GPU: from local vLLM model serving to containerized gateway orchestration, Kubernetes networking, observability and remote LAN inference.</p><div class="hero-actions"><a class="btn" href="#journey">EXPLORE THE BUILD <span>↓</span></a><a class="btn secondary" href="#architecture">VIEW ARCHITECTURE ↗</a></div></div><aside class="hero-side"><div class="side-head"><span><i class="live-dot"></i>PLATFORM PROFILE</span><span>LOCAL / GPU</span></div><div class="spec"><span>Host</span><b>Dell G15 · Windows 11</b></div><div class="spec"><span>GPU</span><b>RTX 3050 Laptop · 6 GB</b></div><div class="spec"><span>Linux environment</span><b>WSL2 · Ubuntu 24.04</b></div><div class="spec"><span>Model server</span><b>vLLM 0.34.0</b></div><div class="spec"><span>Model</span><b>Qwen2.5 · 1.5B AWQ</b></div><div class="spec"><span>Orchestration</span><b>Docker · kind · Kubernetes</b></div><div class="spec"><span>Gateway</span><b>FastAPI · Prometheus</b></div></aside></div><div class="stats"><div class="stat"><strong>1.5B</strong><span>Model parameters</span></div><div class="stat"><strong>6 GB</strong><span>Available GPU VRAM</span></div><div class="stat"><strong>4</strong><span>Gateway request slots</span></div><div class="stat"><strong>8</strong><span>Engineering stages</span></div></div><div class="notice"><b>Scope note:</b> This is a local, production-inspired engineering lab—not a public production service. The page distinguishes verified implementation from planned production hardening.</div></div></section>
+<section class="section" id="overview"><div class="wrap"><div class="section-head"><div><div class="eyebrow">00 / PROJECT BRIEF</div><h2>One laptop. A complete inference stack.</h2></div><p>The objective was to understand and implement the serving infrastructure around a small language model—not simply call a hosted API.</p></div><div class="overview-grid"><article class="card"><h3>Engineering objective</h3><p>Build a locally hosted, GPU-backed language-model inference service with a separately deployable API gateway, Kubernetes orchestration, observable request handling and access from other devices on the same trusted network.</p></article><article class="card"><h3>Constraints that shaped the design</h3><ul><li>RTX 3050 Laptop GPU with 6 GB VRAM.</li><li>WSL2 resource cap: 6 GB memory, 4 processors and 2 GB swap.</li><li>Keep the inference runtime separate from the gateway container.</li><li>Preserve model files and cluster state across shutdowns.</li><li>LAN access only; no router port forwarding or public exposure.</li></ul></article><article class="card"><h3>Technology stack</h3><div class="stack"><span>Windows 11</span><span>WSL2</span><span>Ubuntu 24.04</span><span>Python 3.12</span><span>PyTorch</span><span>vLLM 0.34</span><span>Qwen AWQ</span><span>Docker Engine</span><span>containerd</span><span>kind</span><span>Kubernetes</span><span>kindnet CNI</span><span>FastAPI</span><span>httpx</span><span>Prometheus client</span><span>PowerShell</span></div></article><article class="card"><h3>What the project demonstrates</h3><ul><li>Model serving and GPU-aware resource constraints.</li><li>Container packaging and local image distribution into kind.</li><li>Pod-to-host networking across Docker and Kubernetes boundaries.</li><li>API gateway design, streaming and concurrency admission.</li><li>Metrics instrumentation and remote client access.</li><li>Manual lifecycle operations and dynamic network forwarding.</li></ul></article></div></div></section>
+<section class="section" id="journey"><div class="wrap"><div class="section-head"><div><div class="eyebrow">01—08 / BUILD JOURNEY</div><h2>Built incrementally. Verified at every layer.</h2></div><p>Each milestone established a working layer before the next one was introduced. Expand a stage to inspect the implementation and its evidence.</p></div><div class="timeline">
+<details class="stage" open><summary><span class="stage-no">01</span><span><span class="stage-title">Environment and GPU foundation</span><span class="stage-sub">WSL2 · Ubuntu · NVIDIA passthrough · constrained resources</span></span><span class="tag">FOUNDATION</span></summary><div class="stage-content"><h4>Objective</h4><p>Establish a reproducible Linux development environment on Windows while preserving access to the laptop GPU and keeping resource usage bounded.</p><h4>Implementation</h4><ul><li>Ubuntu 24.04.5 LTS under WSL2.</li><li>WSL configured with a 6 GB memory cap, 4 processors, 2 GB swap, localhost forwarding and gradual memory reclaim.</li><li>Python environments isolated per workload; model and project files stored in the Linux filesystem under <code>~/inference-lab</code>.</li><li>GPU access verified from Linux. No separate Linux NVIDIA driver installation was needed.</li></ul><div class="code"><button class="copy">COPY</button><pre><code>[wsl2]
+memory=6GB
+processors=4
+swap=2GB
+localhostForwarding=true
+autoMemoryReclaim=gradual
+vmIdleTimeout=1000</code></pre></div><h4>Why this mattered</h4><p>The environment established the resource envelope for every later experiment. It also kept model files, Python packages and cluster state in WSL rather than spreading the working set across Windows paths.</p><div class="evidence"><span>WSL resource cap: 6 GB</span><span>GPU: RTX 3050 6 GB</span><span>Ubuntu 24.04</span></div></div></details>
+<details class="stage"><summary><span class="stage-no">02</span><span><span class="stage-title">Local model serving with vLLM</span><span class="stage-sub">Qwen2.5-1.5B-Instruct-AWQ · GPU memory · OpenAI-compatible API</span></span><span class="tag">MODEL SERVING</span></summary><div class="stage-content"><h4>Objective</h4><p>Serve an instruction-tuned small language model locally through a standard inference API, within the 6 GB VRAM constraint.</p><h4>Implementation</h4><ul><li>Installed vLLM 0.34.0 in an isolated Python 3.12 environment, with PyTorch 2.14.0+cu132.</li><li>Downloaded <code>Qwen/Qwen2.5-1.5B-Instruct-AWQ</code> (approximately 1.5 GiB).</li><li>Configured a 2,048-token maximum model length, two maximum sequences and 0.75 GPU memory utilization.</li><li>Served on port 8000 with host binding <code>0.0.0.0</code>.</li><li>Validated <code>/health</code>, <code>/v1/models</code> and chat completions from Windows.</li></ul><div class="code"><button class="copy">COPY</button><pre><code>vllm serve Qwen/Qwen2.5-1.5B-Instruct-AWQ \
+  --host 0.0.0.0 \
+  --port 8000 \
+  --dtype half \
+  --max-model-len 2048 \
+  --max-num-seqs 2 \
+  --gpu-memory-utilization 0.75</code></pre></div><h4>Runtime notes</h4><p>AWQ/Marlin kernels were detected. vLLM used FlashAttention v2; FlashInfer was not enabled because the environment lacked the required toolkit/compiler setup. The project did not install a separate Linux NVIDIA driver or CUDA toolkit just to remove that warning.</p><div class="evidence"><span>vLLM 0.34.0</span><span>Qwen2.5 1.5B AWQ</span><span>HTTP :8000</span><span>Health check: PASS</span></div></div></details>
+<details class="stage"><summary><span class="stage-no">03</span><span><span class="stage-title">Docker and Kubernetes foundation</span><span class="stage-sub">Docker Engine · containerd · kind · control plane</span></span><span class="tag">ORCHESTRATION</span></summary><div class="stage-content"><h4>Objective</h4><p>Introduce a local Kubernetes control plane without requiring Docker Desktop or a remote cluster.</p><h4>Implementation</h4><ul><li>Installed Docker Engine, CLI, Buildx and Compose plugin inside WSL; Docker daemon is started manually.</li><li>Installed kind 0.33.0 and kubectl 1.37.3.</li><li>Created a single-node kind cluster named <code>inference-lab</code> using <code>kindest/node:v1.37.0</code>.</li><li>Verified control-plane components, CoreDNS, kindnet, kube-proxy and local-path-provisioner.</li><li>Used a localhost-bound kind port mapping for the initial NodePort test.</li></ul><div class="code"><button class="copy">COPY</button><pre><code>kind create cluster \
+  --config ~/inference-lab/infrastructure/kind/cluster-config.yaml \
+  --wait 5m
+
+kubectl get nodes
+kubectl get pods -n kube-system</code></pre></div><h4>Networking foundation</h4><p>kind runs its Kubernetes node as a Docker container. kindnet supplies pod networking; CoreDNS provides cluster DNS; kube-proxy implements Service routing. This distinction became important when connecting Kubernetes workloads to the vLLM process running on the WSL host.</p><div class="evidence"><span>kind 0.33.0</span><span>kubectl 1.37.3</span><span>Node: Ready</span><span>System pods: Running</span></div></div></details>
+<details class="stage"><summary><span class="stage-no">04</span><span><span class="stage-title">Cross-network-layer connectivity</span><span class="stage-sub">Docker bridge · Kubernetes pod network · host service reachability</span></span><span class="tag">NETWORKING</span></summary><div class="stage-content"><h4>Objective</h4><p>Prove that a pod in kind could reach the model server running outside Kubernetes, on the WSL host.</p><h4>Implementation</h4><ul><li>Identified the Docker bridge gateway as <code>172.18.0.1</code> and kind node address as <code>172.18.0.2</code> in the then-current environment.</li><li>Created a temporary <code>network-test</code> pod using curl.</li><li>Called <code>http://172.18.0.1:8000/health</code> from inside the pod and received HTTP 200.</li></ul><div class="callout">This was a key integration proof: the model server could remain a host process using the GPU, while Kubernetes-hosted services could communicate with it over the Docker bridge.</div><div class="evidence"><span>Pod → WSL host: PASS</span><span>vLLM /health: HTTP 200</span><span>Bridge gateway: 172.18.0.1*</span></div><p class="small muted">*Address is from this cluster's observed configuration; it should be discovered or validated after cluster/network changes.</p></div></details>
+<details class="stage"><summary><span class="stage-no">05</span><span><span class="stage-title">FastAPI inference gateway</span><span class="stage-sub">Request forwarding · concurrency admission · streaming · Prometheus</span></span><span class="tag">API LAYER</span></summary><div class="stage-content"><h4>Objective</h4><p>Introduce a lightweight HTTP gateway as a separately deployable layer between clients and vLLM.</p><h4>Implementation</h4><ul><li>Built FastAPI endpoints: <code>/health</code>, <code>/ready</code>, <code>/stats</code>, <code>/metrics</code> and <code>/v1/chat/completions</code>.</li><li>Forwarded chat completion requests to vLLM with httpx; supported streaming and non-streaming responses.</li><li>Added request IDs, active/total/rejected/failed counters and a maximum of four concurrent gateway requests.</li><li>Requests beyond capacity are rejected with HTTP 429; this implementation does not maintain a waiting queue.</li><li>Kept PyTorch and CUDA dependencies out of the gateway image. The gateway only makes HTTP calls to the model server.</li></ul><div class="code"><button class="copy">COPY</button><pre><code>fastapi
+uvicorn
+httpx
+prometheus-client</code></pre></div><h4>Container packaging</h4><p>Built <code>inference-gateway:v1</code> (reported Docker image disk usage 218 MB, content size 52.9 MB) and loaded it into kind's container runtime with <code>kind load docker-image</code>.</p><div class="evidence"><span>FastAPI</span><span>MAX_CONCURRENT=4</span><span>Streaming + non-streaming</span><span>Prometheus metrics</span><span>Image loaded into kind</span></div></div></details>
+<details class="stage"><summary><span class="stage-no">06</span><span><span class="stage-title">Kubernetes gateway deployment</span><span class="stage-sub">Deployment · Service · NodePort · end-to-end inference</span></span><span class="tag">INTEGRATION</span></summary><div class="stage-content"><h4>Objective</h4><p>Run the gateway as a Kubernetes workload while leaving the GPU model server on the WSL host.</p><h4>Implementation</h4><ul><li>Created a Deployment with one replica, local image pull policy <code>IfNotPresent</code> and container port 8080.</li><li>Created a NodePort Service mapping port 30080 to target port 8080.</li><li>Removed the temporary NGINX test application that previously occupied NodePort 30080.</li><li>Verified gateway health, upstream readiness, statistics and a real chat completion through the Service.</li></ul><div class="code"><button class="copy">COPY</button><pre><code>kubectl apply -f ~/inference-lab/infrastructure/kubernetes/gateway.yaml
+kubectl get deployments,pods,services
+curl http://localhost:30080/health
+curl http://localhost:30080/ready</code></pre></div><h4>Observed inference response</h4><p>A request traversed the Kubernetes Service and gateway to vLLM. The returned completion reported 43 prompt tokens and 94 completion tokens. The response was successful; its explanation of KV cache was not fully technically accurate, illustrating why output quality must be evaluated separately from infrastructure success.</p><div class="evidence"><span>Deployment: 1/1 Ready</span><span>Pod: Running</span><span>NodePort: 30080</span><span>Chat completion: PASS</span></div></div></details>
+<details class="stage"><summary><span class="stage-no">07</span><span><span class="stage-title">Observability and remote LAN access</span><span class="stage-sub">Prometheus exposition · Windows portproxy · WSL forwarding · phone/laptop clients</span></span><span class="tag">OPERATIONS</span></summary><div class="stage-content"><h4>Objective</h4><p>Expose the local inference endpoint to other devices on the same trusted Wi-Fi network, while retaining the GPU and model on the Dell G15.</p><h4>Observability validation</h4><ul><li><code>/stats</code> reported active, total, rejected and failed requests plus the configured concurrency limit.</li><li><code>/metrics</code> exposed Python process/GC metrics and gateway counters in Prometheus exposition format.</li><li>After a successful chat completion, the gateway showed total requests = 1, active = 0, rejected = 0 and failed = 0.</li></ul><h4>LAN networking</h4><ul><li>WSL port-forward: Service port 8080 to WSL port 8081.</li><li>Windows portproxy: listen on port 30080 and connect to the current WSL IP at port 8081.</li><li>Windows Firewall inbound rule restricted to local subnet; the Wi-Fi network was changed to Private for the initial test.</li><li>Validated from Windows and then from a phone and another laptop on the same Wi-Fi.</li></ul><div class="code"><button class="copy">COPY</button><pre><code># Ubuntu — keep running in its own terminal
+kubectl port-forward --address 0.0.0.0 \
+  service/inference-gateway-service 8081:8080
+
+# Windows Administrator PowerShell
+netsh interface portproxy add v4tov4 \
+  listenaddress=0.0.0.0 listenport=30080 \
+  connectaddress=&lt;WSL_IPV4&gt; connectport=8081</code></pre></div><div class="callout">The remote client sends HTTP to the Windows LAN address. Windows forwards to WSL, kubectl forwards to the Kubernetes Service, and the gateway forwards to vLLM. The model and GPU remain on the host machine.</div><div class="evidence"><span>Windows health: PASS</span><span>Phone health: PASS</span><span>Second laptop inference: PASS</span><span>Metrics: PASS</span></div></div></details>
+<details class="stage"><summary><span class="stage-no">08</span><span><span class="stage-title">Manual lifecycle and dynamic network operations</span><span class="stage-sub">Graceful sequencing · persistence · restart procedure · forwarding refresh</span></span><span class="tag">OPERATIONS</span></summary><div class="stage-content"><h4>Objective</h4><p>Make the lab practical to operate repeatedly without rebuilding it or losing downloaded assets and cluster configuration.</p><h4>Operational procedure established</h4><ul><li>Remove Windows LAN forwarding and firewall access before shutdown.</li><li>Stop the WSL kubectl port-forward process.</li><li>Check gateway active request count before stopping inference.</li><li>Send SIGINT to vLLM and allow it to exit.</li><li>Scale the gateway Deployment to zero and remove the temporary network-test pod.</li><li>Stop Docker socket/service and containerd, then execute <code>wsl --shutdown</code>.</li></ul><h4>Restart procedure</h4><ul><li>Start WSL and Docker/containerd.</li><li>Verify the existing kind cluster and wait for its node to become Ready.</li><li>Start vLLM, scale the gateway to one replica and verify readiness.</li><li>Start kubectl port-forward, discover the current WSL and Windows LAN addresses, and refresh Windows forwarding/firewall rules.</li></ul><div class="callout">The cluster and model files are retained on disk across WSL shutdown. Normal shutdown is not a cluster deletion. The procedure is manually coordinated; a formal application-level drain endpoint and fully automated lifecycle controller were not implemented in this project.</div><div class="evidence"><span>Model retained</span><span>Docker images retained</span><span>Cluster configuration retained</span><span>WSL shutdown releases runtime</span></div></div></details>
+</div></div></section>
+<section class="section" id="architecture"><div class="wrap"><div class="section-head"><div><div class="eyebrow">02 / SYSTEM DESIGN</div><h2>Architecture, one layer at a time.</h2></div><p>These diagrams show the architecture built and validated during the project. Select a diagram to inspect its Mermaid source in the repository.</p></div><div class="diagram-grid">
+<article class="diagram"><h3>A / Initial local inference</h3><p>Windows developer environment through WSL to GPU-backed vLLM.</p><pre class="mermaid">flowchart TB
+  U["Developer / PowerShell"]
+  W["WSL2 · Ubuntu 24.04"]
+  P["Python virtual environment"]
+  V["vLLM server · :8000"]
+  M["Qwen2.5 · 1.5B AWQ"]
+  G["RTX 3050 Laptop · 6 GB"]
+  U --> W --> P --> V --> M --> G</pre></article>
+<article class="diagram"><h3>B / Container and Kubernetes foundation</h3><p>kind runs a Kubernetes node as a Docker container inside WSL.</p><pre class="mermaid">flowchart TB
+  subgraph WSL["WSL2 · Ubuntu"]
+    D["Docker Engine"] --> C["containerd"] --> K["kind cluster"]
+    subgraph NODE["kind control-plane node"]
+      API["API server"]
+      ETCD["etcd"]
+      SCH["Scheduler / controllers"]
+      NET["kindnet CNI"]
+      DNS["CoreDNS"]
+      KP["kube-proxy"]
+    end
+    K --> API
+    API --> ETCD
+    API --> SCH
+    K --> NET
+    K --> DNS
+    K --> KP
+  end</pre></article>
+<article class="diagram wide"><h3>C / End-to-end inference request</h3><p>Gateway is in Kubernetes; vLLM remains a host process to use the GPU directly.</p><pre class="mermaid">flowchart LR
+  CLIENT["API client"] --> SVC["NodePort Service\n:30080"]
+  SVC --> POD["FastAPI gateway pod\n:8080"]
+  POD -->|"HTTP :8000 via bridge"| HOST["Docker bridge gateway\n172.18.0.1*"]
+  HOST --> VLLM["vLLM host process"]
+  VLLM --> MODEL["Qwen2.5 1.5B AWQ"]
+  MODEL --> GPU["RTX 3050 GPU"]</pre><p class="small muted">*Observed bridge gateway address in this environment; validate after network or cluster changes.</p></article>
+<article class="diagram"><h3>D / Remote LAN networking</h3><p>External devices reach the Windows host, which bridges into WSL and Kubernetes.</p><pre class="mermaid">flowchart TB
+  CLIENT["Phone / second laptop"] --> WIFI["Trusted Wi-Fi / LAN"]
+  WIFI --> WIN["Windows host :30080"]
+  WIN --> PROXY["Windows portproxy"]
+  PROXY --> WSL["WSL :8081"]
+  WSL --> KPF["kubectl port-forward"]
+  KPF --> SVC["Kubernetes Service :8080"]
+  SVC --> POD["Gateway pod"]</pre></article>
+<article class="diagram"><h3>E / Manual operational lifecycle</h3><p>Coordinated startup and shutdown without deleting persistent cluster data.</p><pre class="mermaid">flowchart TB
+  subgraph START["START"]
+    A["Start WSL"] --> B["Start Docker / containerd"] --> C["Verify kind"] --> D["Start vLLM"] --> E["Scale gateway to 1"] --> F["Start port-forward"] --> G["Refresh LAN forwarding"] --> H["Health checks"]
+  end
+  subgraph STOP["STOP"]
+    I["Remove LAN access"] --> J["Stop port-forward"] --> K["Check active requests"] --> L["Stop vLLM"] --> M["Scale gateway to 0"] --> N["Stop Docker / containerd"] --> O["wsl --shutdown"]
+  end</pre></article>
+</div></div></section>
+<section class="section" id="validation"><div class="wrap"><div class="section-head"><div><div class="eyebrow">03 / VALIDATION & MEASUREMENTS</div><h2>What was actually verified.</h2></div><p>Infrastructure checks and inference measurements are deliberately separated. A successful API response does not, by itself, establish throughput under load.</p></div><div class="metrics-grid"><article class="metric"><div class="value">200</div><h3>Upstream health</h3><p>Kubernetes test pod reached vLLM host health endpoint with HTTP 200.</p></article><article class="metric"><div class="value">1 / 1</div><h3>Gateway deployment</h3><p>One desired replica, one available pod, zero restarts at verification.</p></article><article class="metric"><div class="value">4</div><h3>Admission limit</h3><p>Maximum concurrent requests configured in the gateway; excess requests receive 429.</p></article><article class="metric"><div class="value">43 + 94</div><h3>Observed completion</h3><p>One successful response reported 43 prompt tokens and 94 completion tokens.</p></article><article class="metric"><div class="value">1 / 0 / 0</div><h3>Request counters</h3><p>Total / rejected / failed after the recorded inference request; active requests returned to zero.</p></article><article class="metric"><div class="value">~51.4 MiB</div><h3>Gateway RSS snapshot</h3><p>Prometheus process resident memory at the captured observation, not a sustained load average.</p></article></div><div style="height:22px"></div><div class="table-wrap"><table><thead><tr><th>Validation</th><th>Method</th><th>Observed result</th><th>Status</th></tr></thead><tbody><tr><td>vLLM endpoint</td><td>GET /health</td><td>HTTP 200 from WSL and Kubernetes pod</td><td class="status">PASS</td></tr><tr><td>Model registration</td><td>GET /v1/models</td><td>Model returned by vLLM</td><td class="status">PASS</td></tr><tr><td>Gateway health</td><td>GET /health</td><td><code>{"status":"healthy"}</code></td><td class="status">PASS</td></tr><tr><td>Gateway readiness</td><td>GET /ready</td><td>Upstream vLLM reachable</td><td class="status">PASS</td></tr><tr><td>Inference</td><td>POST /v1/chat/completions</td><td>Successful response through NodePort</td><td class="status">PASS</td></tr><tr><td>Metrics</td><td>GET /metrics</td><td>Python/process and gateway counters exposed</td><td class="status">PASS</td></tr><tr><td>Remote LAN</td><td>Phone and second laptop</td><td>Health and inference reachable on same Wi-Fi</td><td class="status">PASS</td></tr></tbody></table></div><div class="callout"><b>Measurement discipline:</b> This case study does not claim a verified 10-user capacity, sustained tokens/sec, p95 latency or a concurrency benchmark for this Kubernetes deployment. Those require a controlled workload, repeated runs and per-request timing instrumentation. Earlier Tiny Inference Lab benchmarks on SmolLM2 are a separate project and are not presented as Qwen results here.</div></div></section>
+<section class="section" id="screenshots"><div class="wrap"><div class="section-head"><div><div class="eyebrow">04 / EVIDENCE GALLERY</div><h2>Observed working states.</h2></div><p>Nine captures from the build, showing local model access, Kubernetes, gateway integration and remote-device validation.</p></div><div class="gallery" id="gallery"></div></div></section>
+<section class="section" id="operations"><div class="wrap"><div class="section-head"><div><div class="eyebrow">05 / OPERATING THE LAB</div><h2>Start. Validate. Connect. Stop.</h2></div><p>The following is the manually verified operating sequence documented at project handover. It is not represented as an automated orchestrator.</p></div><div class="overview-grid"><article class="card"><h3>Start the environment</h3><div class="code"><button class="copy">COPY</button><pre><code># Windows PowerShell
+wsl -d Ubuntu-24.04
+
+# Ubuntu
+sudo systemctl start containerd.service
+sudo systemctl start docker.service
+kind get clusters
+kubectl get nodes</code></pre></div></article><article class="card"><h3>Start model serving</h3><div class="code"><button class="copy">COPY</button><pre><code>cd ~/inference-lab/inference/vllm
+source .venv/bin/activate
+
+vllm serve Qwen/Qwen2.5-1.5B-Instruct-AWQ \
+  --host 0.0.0.0 --port 8000 --dtype half \
+  --max-model-len 2048 --max-num-seqs 2 \
+  --gpu-memory-utilization 0.75</code></pre></div></article><article class="card"><h3>Start gateway and WSL forwarding</h3><div class="code"><button class="copy">COPY</button><pre><code>kubectl scale deployment inference-gateway --replicas=1
+kubectl rollout status deployment/inference-gateway
+
+kubectl port-forward --address 0.0.0.0 \
+  service/inference-gateway-service 8081:8080</code></pre></div></article><article class="card"><h3>Verify service</h3><div class="code"><button class="copy">COPY</button><pre><code>curl http://localhost:30080/health
+curl http://localhost:30080/ready
+curl http://localhost:30080/stats
+curl http://localhost:30080/metrics</code></pre></div></article><article class="card"><h3>Stop external access and inference</h3><div class="code"><button class="copy">COPY</button><pre><code># Windows Administrator PowerShell
+netsh interface portproxy delete v4tov4 \
+  listenaddress=0.0.0.0 listenport=30080
+
+# Stop kubectl port-forward with Ctrl+C.
+# Check active requests before stopping vLLM.
+pgrep -af 'vllm serve'
+kill -SIGINT &lt;CURRENT_VLLM_PID&gt;</code></pre></div></article><article class="card"><h3>Stop remaining runtime</h3><div class="code"><button class="copy">COPY</button><pre><code># Ubuntu
+kubectl scale deployment inference-gateway --replicas=0
+kubectl delete pod network-test --ignore-not-found
+sudo systemctl stop docker.socket docker.service containerd.service
+exit
+
+# Windows PowerShell
+wsl --shutdown</code></pre></div></article></div><div class="notice">Operational caveat: the gateway has request counters but no dedicated drain endpoint. Check <code>active_requests</code> and allow in-flight work to finish before stopping the upstream process. If the active request does not complete, investigate before forcing termination.</div></div></section>
+<section class="section" id="screenshots-guide"><div class="wrap"><div class="section-head"><div><div class="eyebrow">06 / REPRODUCIBILITY & LIMITATIONS</div><h2>Engineering decisions and boundaries.</h2></div><p>A credible case study should show what works, what was deliberately constrained and what remains unproven.</p></div><div class="limits"><article class="limit"><h3>What is implemented</h3><p>Local vLLM serving; Dockerized FastAPI gateway; kind deployment; NodePort; pod-to-host connectivity; streaming and non-streaming proxying; request counters; Prometheus exposition; Windows/WSL LAN bridge; manual shutdown and restart procedure.</p></article><article class="limit"><h3>What is not claimed</h3><p>Public production readiness; authentication; TLS; a formal graceful-drain endpoint; automated start/stop orchestration; durable distributed metrics; multi-node Kubernetes; sustained concurrent-user capacity.</p></article><article class="limit"><h3>Security boundary</h3><p>The gateway was intentionally unauthenticated for trusted-LAN testing. It should not be exposed to the public internet. Windows firewall scope and router/client isolation determine which LAN peers can connect.</p></article><article class="limit"><h3>Next experiments (not completed claims)</h3><p>Controlled concurrency tests at 1, 2, 4, 6 and 10 clients; per-request latency and token-rate instrumentation; p50/p95 reporting; proper drain semantics; TLS and authentication; repeatable lifecycle automation.</p></article></div></div></section>
+
+</main>
+<footer class="footer"><div class="wrap footer-grid"><div><b style="color:var(--text)">INFERENCE LAB</b><div>Local SLM inference engineering case study · 2026</div></div><div class="footer-contact"><strong>Abhayankar Bellur</strong><a href="mailto:abhayankarbellur@gmail.com">abhayankarbellur@gmail.com</a><a href="https://www.linkedin.com/in/abhayankar-bellur/" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a><a href="#top">Back to top ↑</a></div></div></footer>
+<div class="toc-float">
+  <button id="projectNavToggle" type="button" aria-expanded="false" aria-controls="projectNavMenu">↑ PROJECT NAV</button>
+  <div class="project-nav-menu" id="projectNavMenu" hidden>
+    <a href="#journey">Journey ↗</a><a href="#architecture">Architecture ↗</a>
+    <a href="#validation">Validation ↗</a><a href="#operations">Operations ↗</a>
+  </div>
+</div>
+<script>
+const shots=[
+['01-vllm-windows-models.webp','vLLM model endpoint on Windows','Windows host querying the local OpenAI-compatible model list at /v1/models.'],
+['02-vllm-windows-inference.webp','Inference from the Windows host','A chat completion response returned by the locally served Qwen model, with token usage.'],
+['03-kind-cluster-created.webp','Kubernetes cluster created','kind creates the inference-lab cluster and reports the control plane ready.'],
+['04-kubernetes-pods.webp','Kubernetes system pods','kubectl lists the running control-plane, CoreDNS, kindnet and storage pods.'],
+['05-standalone-fastapi.webp','Standalone FastAPI gateway process','The FastAPI application running directly under Uvicorn, before gateway container integration.'],
+['06-gateway-kubernetes.webp','Gateway deployed into Kubernetes','Deployment, pod, NodePort Service and successful health/readiness checks.'],
+['07-lan-laptop-inference.webp','Inference from another laptop','A second laptop on the same Wi-Fi network sends a request through the exposed gateway.'],
+['08-phone-health-check.webp','Health endpoint from a phone','A phone on the same network reaches the gateway readiness endpoint.'],
+['09-gateway-remote-activity-logs.webp','Gateway logs from remote activity','Gateway terminal logs show incoming connections generated by other devices on the LAN.']
+]
+const gallery=document.getElementById('gallery');
+shots.forEach(([file,title,desc])=>{const fig=document.createElement('figure');fig.className='shot';const img=document.createElement('img');img.src='assets/screenshots/'+file;img.alt=title;img.loading='lazy';img.onerror=()=>{img.remove();const ph=document.createElement('div');ph.className='shot-placeholder';ph.textContent='IMAGE NOT FOUND · '+file;fig.prepend(ph)};fig.append(img);const cap=document.createElement('figcaption');cap.innerHTML='<b>'+title+'</b>'+desc;fig.append(cap);gallery.append(fig)});
+document.querySelectorAll('.copy').forEach(btn=>btn.addEventListener('click',async()=>{const text=btn.parentElement.querySelector('code').innerText;try{await navigator.clipboard.writeText(text);btn.textContent='COPIED';setTimeout(()=>btn.textContent='COPY',1200)}catch{btn.textContent='SELECT TEXT'}}));
+</script>
+
+<script>
+const projectNavToggle=document.getElementById('projectNavToggle');
+const projectNavMenu=document.getElementById('projectNavMenu');
+projectNavToggle?.addEventListener('click',()=>{
+  const opening=projectNavMenu.hidden;
+  projectNavMenu.hidden=!opening;
+  projectNavToggle.setAttribute('aria-expanded',String(opening));
+});
+projectNavMenu?.querySelectorAll('a').forEach(link=>link.addEventListener('click',()=>{
+  projectNavMenu.hidden=true;projectNavToggle.setAttribute('aria-expanded','false');
+}));
+document.addEventListener('click',e=>{
+  if(projectNavMenu&&!projectNavMenu.hidden&&!e.target.closest('.toc-float')){
+    projectNavMenu.hidden=true;projectNavToggle.setAttribute('aria-expanded','false');
+  }
+});
+</script>
+
+</body>
+</html>

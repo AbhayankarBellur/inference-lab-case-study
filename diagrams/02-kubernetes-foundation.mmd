@@ -1,0 +1,18 @@
+flowchart TB
+  subgraph WSL["WSL2 · Ubuntu"]
+    D["Docker Engine"] --> C["containerd"] --> K["kind cluster"]
+    subgraph NODE["kind control-plane node"]
+      API["API server"]
+      ETCD["etcd"]
+      SCH["Scheduler / controllers"]
+      NET["kindnet CNI"]
+      DNS["CoreDNS"]
+      KP["kube-proxy"]
+    end
+    K --> API
+    API --> ETCD
+    API --> SCH
+    K --> NET
+    K --> DNS
+    K --> KP
+  end

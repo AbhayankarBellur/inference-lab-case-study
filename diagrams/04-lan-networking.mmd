@@ -1,0 +1,2 @@
+flowchart TB
+  CLIENT["Phone / second laptop"] --> WIFI["Trusted Wi-Fi / LAN"] --> WIN["Windows host :30080"] --> PROXY["Windows portproxy"] --> WSL["WSL :8081"] --> KPF["kubectl port-forward"] --> SVC["Kubernetes Service :8080"] --> POD["Gateway pod"]

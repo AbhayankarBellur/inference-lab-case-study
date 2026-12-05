@@ -1,0 +1,7 @@
+flowchart TB
+  subgraph START["START"]
+    A["Start WSL"] --> B["Start Docker / containerd"] --> C["Verify kind"] --> D["Start vLLM"] --> E["Scale gateway to 1"] --> F["Start port-forward"] --> G["Refresh LAN forwarding"] --> H["Health checks"]
+  end
+  subgraph STOP["STOP"]
+    I["Remove LAN access"] --> J["Stop port-forward"] --> K["Check active requests"] --> L["Stop vLLM"] --> M["Scale gateway to 0"] --> N["Stop Docker / containerd"] --> O["wsl --shutdown"]
+  end
