@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fffef9">
+<meta name="description" content="Tiny Inference Lab benchmark study: workload design, context limits, vLLM serving, Kubernetes gateway and measured SLM inference performance.">
+<title>Tiny Inference Lab — Workload & Serving Benchmarks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Kalam:wght@300;400;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#fffef9;--ink:#252522;--muted:#65635c;--line:#aaa79d;--green:#167c68;--blue:#326b9a;--amber:#a56b13;--red:#b94a48;--mono:'DM Mono',monospace;--hand:'Kalam','Architects Daughter',cursive;--display:'Architects Daughter','Kalam',cursive;--max:1180px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:82px}body{margin:0;background-color:var(--paper);background-image:radial-gradient(#d8d4c8 .7px,transparent .7px);background-size:18px 18px;color:var(--ink);font:17px/1.65 var(--hand)}
+a{color:var(--green);text-decoration-style:wavy;text-underline-offset:3px}.wrap{width:min(var(--max),calc(100% - 42px));margin:auto}.mono,.eyebrow,.metric-value,.stat strong,.data-table th{font-family:var(--mono)}.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--green)}
+.topbar{position:sticky;top:0;z-index:30;background:#fffef9ed;border-bottom:2px solid #333;backdrop-filter:blur(8px)}.nav{height:62px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{font:19px var(--display);color:var(--ink);text-decoration:none}.brandmark{display:inline-grid;place-items:center;width:28px;height:28px;border:2px solid #333;border-radius:7px;background:#f8e9a9;margin-right:7px;font-size:13px}.navlinks{display:flex;gap:18px}.navlinks a{font:15px var(--display);color:#333;text-decoration:none}
+.hero{padding:72px 0 55px}.hero-grid{display:grid;grid-template-columns:1.3fr .7fr;gap:35px;align-items:center}.hero h1{font:clamp(42px,6.5vw,76px)/1.03 var(--display);letter-spacing:-.04em;margin:15px 0 18px}.hero h1 span{color:var(--green)}.lead{font-size:19px;color:#55534d;max-width:760px}.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}.btn{border:2px solid #333;background:#fff6d9;color:#222;padding:9px 14px;border-radius:6px;box-shadow:2px 3px 0 #333;text-decoration:none;font:15px var(--display)}.btn.secondary{background:#fffef9}.profile,.card,.panel,.workload,.metric-card,.gallery figure,.stage{border:2px solid #333;border-radius:9px;background:#fffef9;box-shadow:3px 4px 0 #333}.profile{padding:19px}.profile-head{display:flex;justify-content:space-between;border-bottom:1px dashed #aaa;padding-bottom:10px;font:12px var(--mono);color:#555}.spec{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px dashed #ddd;font-size:14px}.spec:last-child{border:0}.spec b{font:12px var(--mono);text-align:right}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:40px}.stat{border:2px solid #333;border-radius:8px;padding:14px;background:#fffef9;box-shadow:2px 3px 0 #aaa}.stat strong{display:block;font-size:25px;color:var(--green)}.stat span{font:11px var(--mono);color:#666}
+.notice{margin-top:20px;border:2px solid #9b762c;background:#fff6d9;color:#59451d;border-radius:7px;padding:13px 16px;font-size:14px}.section{padding:65px 0;border-top:2px dashed #aaa79d}.section-head{display:flex;justify-content:space-between;gap:25px;align-items:end;margin-bottom:27px}.section-head h2{font:clamp(29px,4vw,45px)/1.12 var(--display);margin:7px 0}.section-head p{max-width:570px;color:#555;font-size:15px;margin:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}.card,.panel{padding:20px}.card h3,.panel h3,.workload h3{font:22px var(--display);margin:0 0 8px}.card p,.panel p{margin:5px 0;color:#4f4d47;font-size:15px}.pill{display:inline-block;border:1.5px solid #666;border-radius:5px;padding:3px 8px;background:#f7f0d8;font:13px var(--display);margin:3px 4px 3px 0}
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;align-items:stretch}.flow-item{position:relative;border:2px solid #333;border-radius:8px;padding:13px 10px;background:#fffef9;box-shadow:2px 3px 0 #aaa;text-align:center}.flow-item b{display:block;font:17px var(--display)}.flow-item small{font-size:12px;color:#666}.flow-item:not(:last-child):after{content:"→";position:absolute;right:-14px;top:38%;font:20px var(--display);z-index:2}
+.steps{display:grid;gap:12px}.stage{overflow:hidden}.stage summary{cursor:pointer;list-style:none;padding:16px 19px;display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:center}.stage summary::-webkit-details-marker{display:none}.stage summary:hover{background:#f8f4e8}.stage-no{font:20px var(--display);color:var(--green)}.stage-title{font:20px var(--display)}.stage-sub{display:block;font-size:13px;color:#666}.stage-body{border-top:1px dashed #aaa;padding:16px 20px 20px}.stage-body p,.stage-body li{font-size:15px}.stage-body ul{padding-left:21px}
+.callout{border-left:4px solid var(--green);background:#edf7f1;padding:12px 15px;border-radius:0 7px 7px 0;margin:14px 0;color:#294d40;font-size:15px}.warning{border-left-color:var(--amber);background:#fff6d9;color:#59451d}
+.data-table{width:100%;border-collapse:collapse;min-width:700px;background:#fffef9}.table-wrap{overflow:auto;border:2px solid #333;border-radius:8px;box-shadow:2px 3px 0 #aaa}.data-table th,.data-table td{text-align:left;padding:10px 12px;border-bottom:1px dashed #ccc;font-size:13px}.data-table th{background:#f2efdf;color:var(--green);font-size:11px;text-transform:uppercase}.data-table tr:last-child td{border:0}
+.workloads{display:grid;grid-template-columns:1fr 1fr;gap:15px}.workload{padding:19px}.workload .kind{font:11px var(--mono);color:var(--green);letter-spacing:.08em}.workload h3{margin:5px 0}.tokens{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.token-box{border:1.5px dashed #777;border-radius:7px;padding:8px 12px;background:#faf8ef}.token-box b{display:block;font:20px var(--mono)}.token-box span{font-size:12px;color:#666}.workload p{font-size:14px;color:#4f4d47}.concurrency{border-top:1px dashed #aaa;padding-top:10px;margin-top:10px}.concurrency b{font:13px var(--mono);color:var(--green)}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:14px}.control{border:1.5px dashed #777;border-radius:8px;padding:12px;background:#fffef9}.control label{display:flex;justify-content:space-between;gap:10px;font:15px var(--display)}.control output{font:13px var(--mono);color:var(--green)}input[type=range]{width:100%;accent-color:#167c68;margin:12px 0 3px}.select-row{display:flex;gap:10px;flex-wrap:wrap}.select-row button,.chart-tabs button{border:1.5px solid #555;border-radius:6px;background:#fffef9;padding:7px 11px;font:14px var(--display);cursor:pointer}.select-row button.active,.chart-tabs button.active{background:#f8e9a9;box-shadow:1px 2px 0 #777}
+.dashboard{display:grid;grid-template-columns:.85fr 1.15fr;gap:15px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric-card{padding:13px;box-shadow:2px 3px 0 #aaa}.metric-card span{display:block;font:11px var(--mono);color:#666}.metric-value{font-size:23px;color:var(--green);display:block;margin-top:4px}.metric-card small{font-size:11px;color:#777}.chart-panel{padding:15px;border:2px solid #333;border-radius:9px;background:#fffef9;box-shadow:3px 4px 0 #333;min-width:0}.chart-panel h3{font:21px var(--display);margin:0}.chart-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.chart-wrap{height:260px;position:relative}.chart-wrap svg{width:100%;height:100%;overflow:visible}.chart-note{font-size:12px;color:#666;margin-top:5px}
+.gallery{display:grid;grid-template-columns:1fr 1fr;gap:16px}.gallery figure{margin:0;overflow:hidden;box-shadow:2px 3px 0 #aaa}.gallery img{display:block;width:100%;height:auto;background:#f7f4e9;border-bottom:1px dashed #aaa}.gallery figcaption{padding:12px 14px;font-size:14px;color:#555}.gallery figcaption b{display:block;font:18px var(--display);color:#222}
+.footer{padding:35px 0 50px;border-top:2px dashed #aaa;color:#555;font-size:13px}.footer-inner{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}.topbtn{position:fixed;right:17px;bottom:17px;border:2px solid #333;border-radius:30px;background:#fff6d9;padding:9px 14px;font:14px var(--display);box-shadow:2px 3px 0 #333;cursor:pointer}
+@media(max-width:850px){.hero-grid,.dashboard{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow-item:not(:last-child):after{content:"↓";right:48%;top:auto;bottom:-20px}.flow-item{margin-bottom:5px}.stats{grid-template-columns:repeat(2,1fr)}.section-head{display:block}.section-head p{margin-top:10px}.navlinks{gap:10px}.navlinks a{font-size:12px}}
+@media(max-width:600px){.wrap{width:calc(100% - 26px)}.navlinks a:nth-child(n+3){display:none}.hero{padding-top:48px}.hero h1{font-size:44px}.stats,.grid2,.workloads,.gallery,.controls{grid-template-columns:1fr}.section{padding:48px 0}.metrics{grid-template-columns:1fr 1fr}.stage summary{grid-template-columns:30px 1fr auto;padding:13px}.stage-body{padding:13px}.data-table{min-width:650px}}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="wrap nav"><a class="brand" href="#top"><span class="brandmark">TI</span>TINY INFERENCE LAB <span style="font:10px var(--mono);color:#777">/ BENCHMARK STUDY</span></a><nav class="navlinks"><a href="../">← Case Study</a><a href="#approach">Approach</a><a href="#workloads">Workloads</a><a href="#explorer">Explorer</a><a href="#gallery">Evidence</a></nav></div></header>
+<main id="top">
+<section class="hero"><div class="wrap">
+<div class="hero-grid"><div><div class="eyebrow">INFERENCE ENGINEERING · EXPERIMENT SERIES · DECEMBER 2026</div>
+<h1>Measuring the<br><span>serving envelope</span><br>of a local SLM.</h1>
+<p class="lead">A workload-driven study of a GPU-backed Qwen2.5-1.5B-AWQ inference service. We established the model's context boundary, built a Kubernetes-managed admission gateway around vLLM, then measured four input/output workload shapes across controlled concurrency levels.</p>
+<div class="hero-actions"><a class="btn" href="#approach">FOLLOW THE EXPERIMENT ↓</a><a class="btn secondary" href="#explorer">INTERACTIVE RESULTS ↗</a><a class="btn secondary" href="../">← MAIN CASE STUDY</a></div></div>
+<aside class="profile"><div class="profile-head"><span>PLATFORM NOTEBOOK</span><span>LOCAL / GPU</span></div>
+<div class="spec"><span>Host</span><b>Dell G15 · RTX 3050 6 GB</b></div>
+<div class="spec"><span>Model</span><b>Qwen2.5 · 1.5B AWQ</b></div>
+<div class="spec"><span>Serving</span><b>vLLM 0.34.0</b></div>
+<div class="spec"><span>Runtime</span><b>WSL2 · Ubuntu</b></div>
+<div class="spec"><span>Gateway</span><b>FastAPI · MAX_CONCURRENT=32</b></div>
+<div class="spec"><span>Orchestration</span><b>Docker · kind / Kubernetes</b></div>
+<div class="spec"><span>Model context</span><b>32,768 tokens</b></div></aside></div>
+<div class="stats"><div class="stat"><strong>32,768</strong><span>Configured context ceiling</span></div><div class="stat"><strong>83,968</strong><span>Allocated KV-cache tokens</span></div><div class="stat"><strong>4</strong><span>Measured workload shapes</span></div><div class="stat"><strong>183/183</strong><span>Successful short-long requests</span></div></div>
+<div class="notice"><b>Scope:</b> This page documents measured local experiments, not a production capacity certification. Concurrency means simultaneous client requests in this harness; it is not a claim about a conventional static token batch size or verified end-user capacity.</div>
+</div></section>
+
+<section class="section" id="approach"><div class="wrap"><div class="section-head"><div><div class="eyebrow">01 / HOW WE APPROACHED THE PROBLEM</div><h2>Start with constraints. Then shape the workload.</h2></div><p>The goal was not to pick an arbitrary context length or concurrency number. We first established the model's supported context, then designed request combinations that fit inside it and exercised different parts of inference.</p></div>
+<div class="grid2">
+<article class="card"><h3>Step 1 — establish the model limit</h3><p>The model configuration reported <b>max_position_embeddings = 32,768</b>. We launched vLLM with <code>--max-model-len 32768</code>, so the configured sequence budget includes both prompt and generated tokens.</p><p><span class="pill">Prompt + completion ≤ 32,768</span><span class="pill">RoPE theta: 1,000,000</span><span class="pill">No rope_scaling configured</span></p><p>We chose a 29,998-token prompt target for the long-context tests. With a 2,048-token completion, that is 32,046 tokens—inside the configured ceiling. The measured prompt was 29,998, making the combined target 32,046.</p></article>
+<article class="card"><h3>Step 2 — understand the memory envelope</h3><p>At startup, vLLM reported <b>83,968 KV-cache tokens</b>, 1,312 blocks and <b>2.24 GiB</b> allocated KV cache. Its reported theoretical full-context cache concurrency was <b>2.56×</b> for 32,768-token requests.</p><p>This is a cache-capacity estimate, not a measured concurrency guarantee. Actual serving also depends on sequence lengths, scheduler limits, model execution and available GPU memory.</p><p><span class="pill">GPU memory utilisation: 0.75 configured</span><span class="pill">max-num-seqs: 32</span><span class="pill">Prefix caching: disabled for corrected runs</span></p></article>
+<article class="card"><h3>Step 3 — put admission control in front</h3><p>We retained vLLM as the inference engine and deployed a FastAPI gateway inside kind Kubernetes. The gateway accepts requests up to <b>MAX_CONCURRENT=32</b>; excess requests are rejected with HTTP 429 rather than queued.</p><p>Windows benchmark client → localhost NodePort 30080 → Kubernetes Service → gateway pod → WSL host vLLM on port 8000.</p><p><span class="pill">Gateway cap: 32</span><span class="pill">vLLM max-num-seqs: 32</span><span class="pill">No gateway waiting queue</span></p></article>
+<article class="card"><h3>Step 4 — define four workload shapes</h3><p>We separated long and short prompts from short and long generations. Each shape stresses the serving stack differently: prefill-heavy, decode-heavy, or a mix of both.</p><p>We tested concurrency 1 and 2 for the long-context workloads, and 1, 4, 8, 16 and 32 for the short-context workloads.</p><p><span class="pill">3 repetitions per concurrency</span><span class="pill">1 warmup per run group</span><span class="pill">Prefix cache disabled</span></p></article>
+</div>
+<div class="callout warning"><b>Important distinction:</b> 32,768 is the configured maximum sequence length, not the maximum number of prompt tokens. Prompt and generated tokens share that sequence budget. The 32-request gateway cap is an admission-control setting, not proof that 32 full-context sequences fit in GPU KV cache simultaneously.</div>
+</div></section>
+
+<section class="section" id="architecture"><div class="wrap"><div class="section-head"><div><div class="eyebrow">02 / REQUEST PATH</div><h2>One request path, two independent limits.</h2></div><p>The gateway controls how many client requests enter the service. vLLM schedules model sequences and manages GPU execution and KV cache.</p></div>
+<div class="flow">
+<div class="flow-item"><b>Windows client</b><small>Python · HTTPX<br>localhost:30080</small></div>
+<div class="flow-item"><b>kind NodePort</b><small>Service routes<br>30080 → 8080</small></div>
+<div class="flow-item"><b>FastAPI gateway</b><small>MAX_CONCURRENT=32<br>429 on overload</small></div>
+<div class="flow-item"><b>vLLM host</b><small>port 8000<br>max-num-seqs=32</small></div>
+<div class="flow-item"><b>RTX 3050</b><small>Qwen2.5 1.5B AWQ<br>KV cache 2.24 GiB</small></div>
+</div>
+<div class="callout">The gateway cap and vLLM sequence limit are not interchangeable. The gateway performs admission/rejection; vLLM performs inference scheduling. The benchmark client sent requests through the gateway, not directly to vLLM.</div>
+</div></section>
+
+<section class="section" id="workloads"><div class="wrap"><div class="section-head"><div><div class="eyebrow">03 / WORKLOAD DESIGN</div><h2>Four request shapes. Four different kinds of work.</h2></div><p>Each combination maps to a real class of application. The examples below are illustrative workload analogies, not actual prompt contents from the benchmark.</p></div>
+<div class="workloads">
+<article class="workload"><div class="kind">A · LONG INPUT / SHORT OUTPUT</div><h3>Document lookup → concise answer</h3><div class="tokens"><div class="token-box"><b>29,998</b><span>prompt tokens</span></div><div class="token-box"><b>64</b><span>generated tokens</span></div></div><p><b>Example:</b> Feed a long policy, contract, technical manual or repository context, then ask for one fact, a short classification or a concise answer.</p><p><b>Why this shape:</b> Heavy prefill; relatively little decoding. Useful for testing the cost of ingesting large context when the response is small.</p><div class="concurrency"><b>Measured concurrency: 1, 2</b><br><span>Same workflow in parallel: independent document questions from 1 or 2 users/sessions, each carrying its own long context.</span></div></article>
+<article class="workload"><div class="kind">B · LONG INPUT / LONG OUTPUT</div><h3>Large-context synthesis → detailed report</h3><div class="tokens"><div class="token-box"><b>29,998</b><span>prompt tokens</span></div><div class="token-box"><b>2,048</b><span>generated tokens</span></div></div><p><b>Example:</b> Provide a long collection of meeting notes, specifications, incident logs or research material and request a structured synthesis or detailed report.</p><p><b>Why this shape:</b> Both prefill and decoding are substantial. It exercises context capacity and sustained generation together.</p><div class="concurrency"><b>Measured concurrency: 1, 2</b><br><span>Same workflow in parallel: two independent long reports, each with a long source context and a 2K-token answer budget.</span></div></article>
+<article class="workload"><div class="kind">C · SHORT INPUT / SHORT OUTPUT</div><h3>Small request → fast decision</h3><div class="tokens"><div class="token-box"><b>1,023</b><span>prompt tokens</span></div><div class="token-box"><b>64</b><span>generated tokens</span></div></div><p><b>Example:</b> Intent classification, ticket routing, extracting a few fields, short moderation labels or choosing the next workflow tool.</p><p><b>Why this shape:</b> Small requests complete quickly; many independent requests can be served concurrently. Scheduling and request overhead become visible.</p><div class="concurrency"><b>Measured concurrency: 1, 4, 8, 16, 32</b><br><span>Same workflow in parallel: a burst of independent short tickets or API decisions, up to 32 concurrent client requests.</span></div></article>
+<article class="workload"><div class="kind">D · SHORT INPUT / LONG OUTPUT</div><h3>Small brief → substantial creation</h3><div class="tokens"><div class="token-box"><b>1,023</b><span>prompt tokens</span></div><div class="token-box"><b>2,048</b><span>generated tokens</span></div></div><p><b>Example:</b> Draft an email or proposal, explain a technical concept, generate a code scaffold, or produce a structured response from a compact brief.</p><p><b>Why this shape:</b> Prefill is light, but each request occupies decode capacity for longer. This is a sustained-generation workload.</p><div class="concurrency"><b>Measured concurrency: 1, 4, 8, 16, 32</b><br><span>Same workflow in parallel: multiple independent drafting or explanation requests being generated at once.</span></div></article>
+</div>
+</div></section>
+
+<section class="section" id="results"><div class="wrap"><div class="section-head"><div><div class="eyebrow">04 / RAW RESULTS</div><h2>The four measured stages.</h2></div><p>All runs used three repetitions per concurrency level and one warmup. Output counts below are observed completion tokens, not merely requested limits.</p></div>
+<div class="steps">
+<details class="stage" open><summary><span class="stage-no">A</span><span><span class="stage-title">Long input / short output</span><span class="stage-sub">29,998 prompt · 64 generated · concurrency 1 and 2</span></span><span class="pill">PREFILL HEAVY</span></summary><div class="stage-body"><div class="table-wrap"><table class="data-table"><thead><tr><th>Concurrency</th><th>Requests</th><th>Success</th><th>Mean TTFT</th><th>Mean latency</th><th>Aggregate TPS</th></tr></thead><tbody><tr><td>1</td><td>3</td><td>3</td><td>744.3 ms*</td><td>3,756.7 ms*</td><td>21.23*</td></tr><tr><td>2</td><td>6</td><td>6</td><td>688.2 ms*</td><td>2,152.9 ms*</td><td>57.70*</td></tr></tbody></table></div><p>*These are the earlier prefix-cached long-short measurements supplied in the first screenshot. They are not comparable to the corrected no-prefix long-context runs. The corrected no-prefix long-short baseline was separately recorded at 19.593 s TTFT / 20.969 s latency / 3.13 aggregate TPS at concurrency 1, and 20.757 s / 28.018 s / 4.87 TPS at concurrency 2.</p></div></details>
+<details class="stage"><summary><span class="stage-no">B</span><span><span class="stage-title">Long input / long output</span><span class="stage-sub">29,998 prompt · 2,048 generated · concurrency 1 and 2</span></span><span class="pill">PREFILL + DECODE</span></summary><div class="stage-body"><div class="table-wrap"><table class="data-table"><thead><tr><th>Concurrency</th><th>Requests</th><th>Success</th><th>Mean TTFT</th><th>Mean latency</th><th>Decode TPS / req</th><th>Aggregate TPS</th></tr></thead><tbody><tr><td>1</td><td>3</td><td>3</td><td>15.64 s</td><td>49.53 s</td><td>60.43</td><td>41.35</td></tr><tr><td>2</td><td>6</td><td>6</td><td>21.37 s</td><td>72.62 s</td><td>41.08</td><td>57.15</td></tr></tbody></table></div><p>All 9 measured requests generated exactly 2,048 tokens. At concurrency 2, aggregate output throughput was about 38% higher, while mean per-request decode throughput fell.</p></div></details>
+<details class="stage"><summary><span class="stage-no">C</span><span><span class="stage-title">Short input / short output</span><span class="stage-sub">1,023 prompt · 64 generated · concurrency 1, 4, 8, 16, 32</span></span><span class="pill">SHORT BURST</span></summary><div class="stage-body"><div class="table-wrap"><table class="data-table"><thead><tr><th>Concurrency</th><th>Requests</th><th>Success</th><th>Mean TTFT</th><th>Mean latency</th><th>Decode TPS / req</th><th>Aggregate TPS</th></tr></thead><tbody><tr><td>1</td><td>3</td><td>3</td><td>0.447 s</td><td>0.981 s</td><td>119.78</td><td>65.20</td></tr><tr><td>4</td><td>12</td><td>12</td><td>0.809 s</td><td>1.614 s</td><td>83.64</td><td>157.91</td></tr><tr><td>8</td><td>24</td><td>24</td><td>1.185 s</td><td>2.364 s</td><td>62.53</td><td>214.96</td></tr><tr><td>16</td><td>48</td><td>48</td><td>2.007 s</td><td>3.928 s</td><td>42.17</td><td>258.17</td></tr><tr><td>32</td><td>96</td><td>96</td><td>3.576 s</td><td>7.271 s</td><td>23.38</td><td>278.13</td></tr></tbody></table></div><p>Test C completed 183/183 requests successfully across the five concurrency settings. Each request generated exactly 64 tokens.</p></div></details>
+<details class="stage"><summary><span class="stage-no">D</span><span><span class="stage-title">Short input / long output</span><span class="stage-sub">1,023 prompt · 2,048 generated · concurrency 1, 4, 8, 16, 32</span></span><span class="pill">SUSTAINED DECODE</span></summary><div class="stage-body"><div class="table-wrap"><table class="data-table"><thead><tr><th>Concurrency</th><th>Requests</th><th>Success</th><th>Mean TTFT</th><th>Mean latency</th><th>Decode TPS / req</th><th>Aggregate TPS</th></tr></thead><tbody><tr><td>1</td><td>3</td><td>3</td><td>0.453 s</td><td>18.443 s</td><td>113.84</td><td>111.04</td></tr><tr><td>4</td><td>12</td><td>12</td><td>0.777 s</td><td>21.642 s</td><td>98.16</td><td>378.37</td></tr><tr><td>8</td><td>24</td><td>24</td><td>1.190 s</td><td>26.095 s</td><td>82.26</td><td>627.39</td></tr><tr><td>16</td><td>48</td><td>48</td><td>2.024 s</td><td>34.146 s</td><td>63.80</td><td>958.32</td></tr><tr><td>32</td><td>96</td><td>96</td><td>3.585 s</td><td>55.493 s</td><td>39.46</td><td>1074.62</td></tr></tbody></table></div><p>All 183 requests generated exactly 2,048 tokens. Aggregate output TPS rose to 1,074.62 at concurrency 32, while per-request decode TPS fell to 39.46.</p></div></details>
+</div>
+</div></section>
+
+<section class="section" id="explorer"><div class="wrap"><div class="section-head"><div><div class="eyebrow">05 / INTERACTIVE METRIC EXPLORER</div><h2>Move the controls. Inspect the measured curve.</h2></div><p>Choose one of the four recorded workloads and a tested concurrency level. The dashboard and graph update from the captured benchmark values; no unmeasured values are interpolated.</p></div>
+<div class="panel" style="margin-bottom:15px"><div class="controls">
+<div class="control"><label for="inputSlider">Input length <output id="inputLabel">1,023 tokens · short</output></label><input id="inputSlider" type="range" min="0" max="1" step="1" value="0"><div class="select-row"><span class="pill">1,023 · short</span><span class="pill">29,998 · long</span></div></div>
+<div class="control"><label for="outputSlider">Output budget <output id="outputLabel">2,048 tokens · long</output></label><input id="outputSlider" type="range" min="0" max="1" step="1" value="1"><div class="select-row"><span class="pill">64 · short</span><span class="pill">2,048 · long</span></div></div>
+<div class="control"><label for="concurrencySlider">Concurrency <output id="concurrencyLabel">32 requests</output></label><input id="concurrencySlider" type="range" min="0" max="4" step="1" value="4"><div class="select-row" id="concurrencyButtons"><button data-concurrency="1">1</button><button data-concurrency="4">4</button><button data-concurrency="8">8</button><button data-concurrency="16">16</button><button data-concurrency="32" class="active">32</button></div></div>
+<div class="control"><label>Workload preset <output id="workloadLabel">D · Short / Long</output></label><div class="select-row" id="workloadButtons"><button data-workload="A">A · Long / Short</button><button data-workload="B">B · Long / Long</button><button data-workload="C">C · Short / Short</button><button data-workload="D" class="active">D · Short / Long</button></div><small style="color:#777">Only the four measured combinations are selectable; no interpolated benchmark values are invented.</small></div>
+</div></div>
+<div class="dashboard">
+<div class="panel"><h3>Selected operating point</h3><p id="selectionCaption">Short input / long output · 1,023 prompt · 2,048 output</p><div class="metrics" style="margin-top:12px">
+<div class="metric-card"><span>MEAN TTFT</span><b class="metric-value" id="mTTFT">3.585 s</b><small>Time to first token</small></div>
+<div class="metric-card"><span>MEAN TPOT*</span><b class="metric-value" id="mTPOT">25.34 ms</b><small>Approx. inverse decode rate</small></div>
+<div class="metric-card"><span>MEAN LATENCY</span><b class="metric-value" id="mLatency">55.493 s</b><small>End-to-end request time</small></div>
+<div class="metric-card"><span>DECODE TPS / REQUEST</span><b class="metric-value" id="mDecode">39.46</b><small>Tokens per second per request</small></div>
+<div class="metric-card"><span>AGGREGATE OUTPUT TPS</span><b class="metric-value" id="mAggregate">1,074.62</b><small>Across the concurrent workload</small></div>
+<div class="metric-card"><span>REQUESTS / SUCCESS</span><b class="metric-value" id="mRequests">96 / 96</b><small>For the selected concurrency run</small></div>
+</div><div class="callout" id="metricInsight">At concurrency 32, aggregate output throughput is highest in this tested workload, while per-request decode speed is lower.</div></div>
+<div class="chart-panel"><h3 id="chartTitle">Aggregate throughput vs concurrency</h3><div class="chart-tabs"><button class="active" data-metric="aggregate">Aggregate TPS</button><button data-metric="ttft">TTFT</button><button data-metric="tpot">TPOT</button><button data-metric="latency">Latency</button><button data-metric="decode">Decode TPS</button></div><div class="chart-wrap"><svg id="chart" viewBox="0 0 640 260" role="img" aria-label="Measured benchmark chart"></svg></div><div class="chart-note" id="chartNote">Measured points only. Select a point using the concurrency control.</div></div>
+</div>
+<div class="callout warning">*TPOT is shown as an approximation derived from the inverse of the reported mean decode tokens/second: 1,000 ÷ decode TPS. It is not a separately instrumented server-side TPOT measurement. TTFT is client-observed and includes gateway/network/scheduling effects.</div>
+</div></section>
+
+<section class="section" id="gallery"><div class="wrap"><div class="section-head"><div><div class="eyebrow">06 / EVIDENCE GALLERY</div><h2>The four benchmark captures.</h2></div><p>These are the exact four terminal result captures supplied for the study, preserved in workload order.</p></div>
+<div class="gallery">
+<figure><img src="assets/screenshots/01-long-input-short-output.webp" alt="Long input short output benchmark capture"><figcaption><b>01 — Long input / short output</b>29,998 prompt tokens · 64 generated tokens · earlier prefix-cached capture. Kept separate from the corrected no-prefix baseline.</figcaption></figure>
+<figure><img src="assets/screenshots/02-long-input-long-output.webp" alt="Long input long output benchmark capture"><figcaption><b>02 — Long input / long output</b>29,998 prompt tokens · 2,048 generated tokens · corrected no-prefix run.</figcaption></figure>
+<figure><img src="assets/screenshots/03-short-input-short-output.webp" alt="Short input short output benchmark capture"><figcaption><b>03 — Short input / short output</b>1,023 prompt tokens · 64 generated tokens · concurrency 1–32.</figcaption></figure>
+<figure><img src="assets/screenshots/04-short-input-long-output.webp" alt="Short input long output benchmark capture"><figcaption><b>04 — Short input / long output</b>1,023 prompt tokens · 2,048 generated tokens · concurrency 1–32.</figcaption></figure>
+</div></div></section>
+
+<section class="section" id="takeaways"><div class="wrap"><div class="section-head"><div><div class="eyebrow">07 / ENGINEERING TAKEAWAYS</div><h2>What the measurements suggest.</h2></div><p>These findings describe this machine, model, runtime and benchmark harness—not general laws for every inference server.</p></div>
+<div class="grid2">
+<article class="card"><h3>Long-context prefill changes the experience</h3><p>The corrected 30K-input workloads show TTFT measured in seconds or tens of seconds, compared with sub-second TTFT in the 1K-input tests. Large prompts are expensive to process before generation can begin.</p></article>
+<article class="card"><h3>Concurrency raises total throughput</h3><p>For the short/long workload, aggregate throughput increased from 111.04 tok/s at concurrency 1 to 1,074.62 tok/s at concurrency 32. The gain becomes less pronounced at higher concurrency.</p></article>
+<article class="card"><h3>Per-request speed trades off against aggregate throughput</h3><p>At higher concurrency, requests share the model's execution capacity. Aggregate output rises, while individual decode rate falls and end-to-end latency grows.</p></article>
+<article class="card"><h3>Gateway admission is not a queue</h3><p>The FastAPI gateway limits active requests and rejects excess arrivals with 429. The current setup does not implement a waiting queue or formal draining. This makes overload behaviour explicit.</p></article>
+</div>
+<div class="callout warning"><b>Interpretation boundary:</b> The first long-input/short-output screenshot reflects a prefix-cached run and is intentionally labelled as such. The corrected no-prefix baseline values are shown separately in the Stage A notes. Do not compare those two runs as if they were the same cache condition.</div>
+</div></section>
+
+<section class="section" id="next"><div class="wrap"><div class="section-head"><div><div class="eyebrow">08 / NEXT RESEARCH TRACK</div><h2>Baseline first. Optimisation as a separate study.</h2></div><p>The serving and workload baseline is now established. Batching and prefix caching should be investigated in a follow-on project with controlled A/B comparisons.</p></div>
+<div class="grid2"><article class="card"><h3>Project 1 — serving & workload baseline</h3><p>Completed here: context limit discovery, gateway integration, four workload shapes, concurrency sweeps, TTFT/latency/decode/aggregate throughput analysis and screenshot evidence.</p><span class="pill">BASELINE STUDY</span></article><article class="card"><h3>Project 2 — batching & KV-cache optimisation</h3><p>Separate experiments: scheduler/max-num-seqs tuning, continuous batching behaviour, shared-prefix cache hits, prefix caching A/B, KV-cache utilisation and memory pressure under mixed request lengths.</p><span class="pill">FOLLOW-ON RESEARCH</span></article></div>
+</div></section>
+</main>
+<footer class="footer"><div class="wrap footer-inner"><div><b style="font:20px var(--display)">TINY INFERENCE LAB</b><br>Local SLM serving & workload benchmark study · 2026</div><div>Static GitHub Pages artifact · <a href="../">Main Case Study</a> · <a href="#top">Back to top ↑</a></div></div></footer>
+<button class="topbtn" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑ Back to top</button>
+<script>
+const DATA={
+A:{name:'Long input / short output',input:29998,output:64,cache:'Earlier prefix-cached capture',points:[
+{c:1,n:3,s:3,ttft:0.7443,lat:3.7567,decode:null,agg:21.23},
+{c:2,n:6,s:6,ttft:0.6882,lat:2.1529,decode:null,agg:57.7}]},
+B:{name:'Long input / long output',input:29998,output:2048,cache:'Corrected no-prefix run',points:[
+{c:1,n:3,s:3,ttft:15.64,lat:49.53,decode:60.43,agg:41.35},
+{c:2,n:6,s:6,ttft:21.37,lat:72.62,decode:41.08,agg:57.15}]},
+C:{name:'Short input / short output',input:1023,output:64,cache:'No prefix caching',points:[
+{c:1,n:3,s:3,ttft:.447,lat:.981,decode:119.78,agg:65.2},
+{c:4,n:12,s:12,ttft:.809,lat:1.614,decode:83.64,agg:157.91},
+{c:8,n:24,s:24,ttft:1.185,lat:2.364,decode:62.53,agg:214.96},
+{c:16,n:48,s:48,ttft:2.007,lat:3.928,decode:42.17,agg:258.17},
+{c:32,n:96,s:96,ttft:3.576,lat:7.271,decode:23.38,agg:278.13}]},
+D:{name:'Short input / long output',input:1023,output:2048,cache:'No prefix caching',points:[
+{c:1,n:3,s:3,ttft:.453,lat:18.443,decode:113.84,agg:111.04},
+{c:4,n:12,s:12,ttft:.777,lat:21.642,decode:98.16,agg:378.37},
+{c:8,n:24,s:24,ttft:1.19,lat:26.095,decode:82.26,agg:627.39},
+{c:16,n:48,s:48,ttft:2.024,lat:34.146,decode:63.8,agg:958.32},
+{c:32,n:96,s:96,ttft:3.585,lat:55.493,decode:39.46,agg:1074.62}]}
+};
+let workload='D', concurrency=32, metric='aggregate';
+const $=id=>document.getElementById(id);
+const fmt=(v,d=2)=>Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+function selected(){const p=DATA[workload].points.find(x=>x.c===concurrency)||DATA[workload].points[0];return p}
+function update(){
+ const w=DATA[workload],p=selected(),tpot=p.decode?1000/p.decode:null;
+ $('workloadLabel').textContent=workload+' · '+w.name;
+ $('inputLabel').textContent=w.input.toLocaleString()+' tokens · '+(w.input>10000?'long':'short');
+ $('outputLabel').textContent=w.output.toLocaleString()+' tokens · '+(w.output>100?'long':'short');
+ $('inputSlider').value=w.input>10000?1:0;
+ $('outputSlider').value=w.output>100?1:0;
+ $('concurrencyLabel').textContent=p.c+' requests';
+ $('selectionCaption').textContent=`${w.name} · ${w.input.toLocaleString()} prompt · ${w.output.toLocaleString()} output`;
+ $('mTTFT').textContent=fmt(p.ttft*1000,0)+' ms';
+ $('mTPOT').textContent=tpot?fmt(tpot,2)+' ms':'N/A';
+ $('mLatency').textContent=fmt(p.lat,3)+' s';
+ $('mDecode').textContent=p.decode?fmt(p.decode,2)+' tok/s':'Not recorded';
+ $('mAggregate').textContent=fmt(p.agg,2)+' tok/s';
+ $('mRequests').textContent=p.n+' / '+p.s;
+ let insight=`At concurrency ${p.c}, the run completed ${p.s}/${p.n} requests.`;
+ if(p.decode) insight+=` Per-request decode rate was ${fmt(p.decode,2)} tok/s; aggregate output rate was ${fmt(p.agg,2)} tok/s.`;
+ if(workload==='A') insight+=' This screenshot is from an earlier prefix-cached run; do not compare it directly with the corrected no-prefix runs.';
+ $('metricInsight').textContent=insight;
+ $('concurrencySlider').max=w.points.length-1;
+ const idx=w.points.findIndex(x=>x.c===p.c);$('concurrencySlider').value=idx;
+ document.querySelectorAll('#concurrencyButtons button').forEach(b=>{const exists=w.points.some(x=>x.c===Number(b.dataset.concurrency));b.disabled=!exists;b.style.opacity=exists?'1':'.35';b.classList.toggle('active',Number(b.dataset.concurrency)===p.c)});
+ document.querySelectorAll('#workloadButtons button').forEach(b=>b.classList.toggle('active',b.dataset.workload===workload));
+ document.querySelectorAll('.chart-tabs button').forEach(b=>b.classList.toggle('active',b.dataset.metric===metric));
+ drawChart();
+}
+function drawChart(){
+ const w=DATA[workload],svg=$('chart'),cfg={
+ aggregate:{title:'Aggregate output throughput',label:'tokens / second',val:p=>p.agg,unit:' tok/s'},
+ ttft:{title:'Time to first token (TTFT)',label:'seconds',val:p=>p.ttft,unit:' s'},
+ tpot:{title:'Approximate time per output token (TPOT)',label:'milliseconds',val:p=>p.decode?1000/p.decode:null,unit:' ms'},
+ latency:{title:'End-to-end mean latency',label:'seconds',val:p=>p.lat,unit:' s'},
+ decode:{title:'Per-request decode throughput',label:'tokens / second',val:p=>p.decode,unit:' tok/s'}
+ }[metric];
+ $('chartTitle').textContent=cfg.title;
+ const vals=w.points.map(cfg.val),valid=vals.filter(v=>v!==null);
+ if(!valid.length){svg.innerHTML='<text x="320" y="125" text-anchor="middle" fill="#666" font-family="Kalam">This metric was not recorded for this capture.</text>';$('chartNote').textContent='The original long-short screenshot did not include per-request decode TPS, so TPOT cannot be derived.';return}
+ const max=Math.max(...valid)*1.18||1,min=0,L=58,R=615,T=22,B=215,W=R-L,H=B-T;
+ const y=v=>B-(v/max)*H, xs=w.points.map((p,i)=>L+(w.points.length===1?W/2:i*W/(w.points.length-1)));
+ let out='';
+ for(let i=0;i<=4;i++){let v=max*i/4,yy=y(v);out+=`<line x1="${L}" y1="${yy}" x2="${R}" y2="${yy}" stroke="#ddd8ca" stroke-dasharray="4 5"/><text x="${L-8}" y="${yy+4}" text-anchor="end" font-size="11" fill="#777" font-family="DM Mono">${fmt(v,metric==='ttft'?1:metric==='latency'?1:0)}</text>`}
+ out+=`<line x1="${L}" y1="${B}" x2="${R}" y2="${B}" stroke="#555"/>`;
+ let coords=w.points.map((p,i)=>cfg.val(p)===null?null:[xs[i],y(cfg.val(p))]);
+ let path=coords.filter(Boolean).map((pt,i)=>(i?'L':'M')+pt[0]+','+pt[1]).join(' ');
+ out+=`<path d="${path}" fill="none" stroke="#167c68" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+ w.points.forEach((p,i)=>{let v=cfg.val(p);if(v===null)return;let cx=xs[i],cy=y(v),active=p.c===concurrency;out+=`<circle cx="${cx}" cy="${cy}" r="${active?7:5}" fill="${active?'#f0c65a':'#167c68'}" stroke="#252522" stroke-width="1.5"/><text x="${cx}" y="${B+22}" text-anchor="middle" font-size="12" fill="#555" font-family="DM Mono">${p.c}</text>`});
+ out+=`<text x="${(L+R)/2}" y="255" text-anchor="middle" font-size="11" fill="#777" font-family="Kalam">Concurrent client requests</text>`;
+ svg.innerHTML=out;
+ $('chartNote').textContent=`${cfg.label} · selected point highlighted · measured values only`;
+}
+function chooseWorkloadFromSliders(){
+ const longInput=$('inputSlider').value==='1',longOutput=$('outputSlider').value==='1';
+ workload=longInput?(longOutput?'B':'A'):(longOutput?'D':'C');
+ concurrency=DATA[workload].points[DATA[workload].points.length-1].c;
+ update();
+}
+$('inputSlider').addEventListener('input',chooseWorkloadFromSliders);
+$('outputSlider').addEventListener('input',chooseWorkloadFromSliders);
+$('workloadButtons').addEventListener('click',e=>{const b=e.target.closest('button[data-workload]');if(!b)return;workload=b.dataset.workload;concurrency=DATA[workload].points[DATA[workload].points.length-1].c;update()});
+$('concurrencyButtons').addEventListener('click',e=>{const b=e.target.closest('button[data-concurrency]');if(!b||b.disabled)return;concurrency=Number(b.dataset.concurrency);update()});
+$('concurrencySlider').addEventListener('input',e=>{const p=DATA[workload].points[Number(e.target.value)];concurrency=p.c;update()});
+document.querySelectorAll('.chart-tabs button').forEach(b=>b.addEventListener('click',()=>{metric=b.dataset.metric;update()}));
+update();
+</script>
+</body></html>
