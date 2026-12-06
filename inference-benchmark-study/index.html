@@ -29,16 +29,25 @@ a{color:var(--green);text-decoration-style:wavy;text-underline-offset:3px}.wrap{
 .footer{padding:35px 0 50px;border-top:2px dashed #aaa;color:#555;font-size:13px}.footer-inner{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}.topbtn{position:fixed;right:17px;bottom:17px;border:2px solid #333;border-radius:30px;background:#fff6d9;padding:9px 14px;font:14px var(--display);box-shadow:2px 3px 0 #333;cursor:pointer}
 @media(max-width:850px){.hero-grid,.dashboard{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow-item:not(:last-child):after{content:"↓";right:48%;top:auto;bottom:-20px}.flow-item{margin-bottom:5px}.stats{grid-template-columns:repeat(2,1fr)}.section-head{display:block}.section-head p{margin-top:10px}.navlinks{gap:10px}.navlinks a{font-size:12px}}
 @media(max-width:600px){.wrap{width:calc(100% - 26px)}.navlinks a:nth-child(n+3){display:none}.hero{padding-top:48px}.hero h1{font-size:44px}.stats,.grid2,.workloads,.gallery,.controls{grid-template-columns:1fr}.section{padding:48px 0}.metrics{grid-template-columns:1fr 1fr}.stage summary{grid-template-columns:30px 1fr auto;padding:13px}.stage-body{padding:13px}.data-table{min-width:650px}}
+.gallery figure{display:flex;flex-direction:column;cursor:zoom-in;transition:transform .14s ease,box-shadow .14s ease}
+.gallery figure:hover,.gallery figure:focus-visible{transform:translateY(-2px);box-shadow:4px 5px 0 #888;outline:none}
+.gallery figcaption{flex:1}
+.shot-lightbox{position:fixed;inset:0;z-index:100;background:rgba(12,16,24,.84);backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;cursor:zoom-out}
+.shot-lightbox[hidden]{display:none}
+.shot-lightbox img{width:auto;height:auto;max-width:min(94vw,1440px);max-height:82vh;object-fit:contain;display:block;border:2px solid #fffef9;border-radius:8px;background:#12161d;box-shadow:0 24px 64px rgba(0,0,0,.55);cursor:default}
+.shot-lightbox-caption{max-width:min(90vw,760px);text-align:center;color:#f5f2e9;font-size:14px;line-height:1.45;pointer-events:none}
+.shot-lightbox-caption b{display:block;font-family:var(--display);font-size:18px;color:#fffef9;margin-bottom:2px}
+.shot-lightbox-hint{font:12px var(--mono);color:#b8c3d4;pointer-events:none}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="wrap nav"><a class="brand" href="#top"><span class="brandmark">TI</span>TINY INFERENCE LAB <span style="font:10px var(--mono);color:#777">/ BENCHMARK STUDY</span></a><nav class="navlinks"><a href="../">← Case Study</a><a href="#approach">Approach</a><a href="#workloads">Workloads</a><a href="#explorer">Explorer</a><a href="#gallery">Evidence</a></nav></div></header>
+<header class="topbar"><div class="wrap nav"><a class="brand" href="#top"><span class="brandmark">TI</span>TINY INFERENCE LAB <span style="font:10px var(--mono);color:#777">/ BENCHMARK STUDY</span></a><nav class="navlinks"><a href="#approach">Approach</a><a href="#workloads">Workloads</a><a href="#explorer">Explorer</a><a href="#gallery">Evidence</a></nav></div></header>
 <main id="top">
 <section class="hero"><div class="wrap">
 <div class="hero-grid"><div><div class="eyebrow">INFERENCE ENGINEERING · EXPERIMENT SERIES · DECEMBER 2026</div>
 <h1>Measuring the<br><span>serving envelope</span><br>of a local SLM.</h1>
 <p class="lead">A workload-driven study of a GPU-backed Qwen2.5-1.5B-AWQ inference service. We established the model's context boundary, built a Kubernetes-managed admission gateway around vLLM, then measured four input/output workload shapes across controlled concurrency levels.</p>
-<div class="hero-actions"><a class="btn" href="#approach">FOLLOW THE EXPERIMENT ↓</a><a class="btn secondary" href="#explorer">INTERACTIVE RESULTS ↗</a><a class="btn secondary" href="../">← MAIN CASE STUDY</a></div></div>
+<div class="hero-actions"><a class="btn" href="#approach">FOLLOW THE EXPERIMENT ↓</a><a class="btn secondary" href="#explorer">INTERACTIVE RESULTS ↗</a></div></div>
 <aside class="profile"><div class="profile-head"><span>PLATFORM NOTEBOOK</span><span>LOCAL / GPU</span></div>
 <div class="spec"><span>Host</span><b>Dell G15 · RTX 3050 6 GB</b></div>
 <div class="spec"><span>Model</span><b>Qwen2.5 · 1.5B AWQ</b></div>
@@ -135,6 +144,11 @@ a{color:var(--green);text-decoration-style:wavy;text-underline-offset:3px}.wrap{
 </main>
 <footer class="footer"><div class="wrap footer-inner"><div><b style="font:20px var(--display)">TINY INFERENCE LAB</b><br>Local SLM serving & workload benchmark study · 2026</div><div>Static GitHub Pages artifact · <a href="../">Main Case Study</a> · <a href="#top">Back to top ↑</a></div></div></footer>
 <button class="topbtn" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑ Back to top</button>
+<div class="shot-lightbox" id="shotLightbox" hidden role="dialog" aria-modal="true" aria-label="Expanded screenshot view">
+  <img id="shotLightboxImg" alt="">
+  <div class="shot-lightbox-caption" id="shotLightboxCaption"></div>
+  <div class="shot-lightbox-hint">Click outside the image or press Esc to collapse</div>
+</div>
 <script>
 const DATA={
 A:{name:'Long input / short output',input:29998,output:64,cache:'Earlier prefix-cached capture',points:[
@@ -222,6 +236,34 @@ $('workloadButtons').addEventListener('click',e=>{const b=e.target.closest('butt
 $('concurrencyButtons').addEventListener('click',e=>{const b=e.target.closest('button[data-concurrency]');if(!b||b.disabled)return;concurrency=Number(b.dataset.concurrency);update()});
 $('concurrencySlider').addEventListener('input',e=>{const p=DATA[workload].points[Number(e.target.value)];concurrency=p.c;update()});
 document.querySelectorAll('.chart-tabs button').forEach(b=>b.addEventListener('click',()=>{metric=b.dataset.metric;update()}));
+const shotLightbox=$('shotLightbox'),shotLightboxImg=$('shotLightboxImg'),shotLightboxCaption=$('shotLightboxCaption');
+let lastFocusedShot=null;
+const openShot=(img,capHtml,trigger)=>{
+  lastFocusedShot=trigger||null;
+  shotLightboxImg.src=img.src;
+  shotLightboxImg.alt=img.alt;
+  shotLightboxCaption.innerHTML=capHtml||'';
+  shotLightbox.hidden=false;
+};
+const closeShot=()=>{
+  if(shotLightbox.hidden)return;
+  shotLightbox.hidden=true;
+  shotLightboxImg.removeAttribute('src');
+  if(lastFocusedShot&&typeof lastFocusedShot.focus==='function')lastFocusedShot.focus();
+};
+shotLightbox.addEventListener('click',e=>{if(e.target!==shotLightboxImg)closeShot();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeShot();});
+document.querySelectorAll('#gallery figure').forEach(fig=>{
+  const img=fig.querySelector('img'),cap=fig.querySelector('figcaption');
+  if(!img)return;
+  const title=cap?.querySelector('b')?.textContent||img.alt||'Screenshot';
+  fig.tabIndex=0;
+  fig.setAttribute('role','button');
+  fig.setAttribute('aria-label','Expand screenshot: '+title);
+  const triggerOpen=()=>openShot(img,cap?.innerHTML||'',fig);
+  fig.addEventListener('click',triggerOpen);
+  fig.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();triggerOpen();}});
+});
 update();
 </script>
 </body></html>
